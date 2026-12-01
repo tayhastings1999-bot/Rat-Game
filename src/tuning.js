@@ -417,6 +417,64 @@ export const TUNE = {
     grow: 1.5, // Thick Fur / Packrat price × this per rank owned
     cheeseAt: 0.25, cheeseHeal: 0.4, // packed cheese: eaten below 25% HP, heals 40%
   },
+  runMode: {
+    // Bite, Mutate, Escape slice (?mode=run). All feel-pass and gnaw numbers live here.
+    rooms: 4, // short arena rooms before the boss
+    pickDelay: 0.45, // mutation pick appears within 1 s of a room clear
+    buffer: 0.12, // input buffer (100–150 ms)
+    gnaw: {
+      in: 0.18, // gnawIn clip, first bite only, when the atlas has it
+      lunge: 0.12,
+      chomp: 0.08,
+      recover: 0.15, // one bite = 0.35 s; heal and Frenzy tick on the chomp
+      out: 0.14, // gorgeOut clip after the last bite, when the atlas has it
+      maxBites: 3, // gorge loops while held; then the corpse is used up
+      heal: 8, // HP per chomp (placeholder)
+      frenzyPerBite: 34, // three bites fill the meter
+      reach: 1.6,
+      fresh: 8, // seconds a corpse stays eatable after it drops
+      flinch: 0.18, // short flinch when a hit cancels a bite
+    },
+    frenzy: {
+      max: 100,
+      duration: 6, // timed damage and speed boost, replacing turbo in this mode
+      dmg: 1.35,
+      spd: 1.25,
+    },
+    dodge: {
+      time: 0.32, // total
+      invStart: 0.04, // invincible from 0.04 s
+      invEnd: 0.24, // …to 0.24 s
+      recover: 0.08, // last 0.08 s is cancellable into an attack
+      dist: 3.0, // world units for every hero
+      cooldown: 0.35,
+    },
+    move: {
+      accelTime: 0.1, // full speed within 0.1 s from a stop
+      stopTime: 0.08, // a stop within 0.08 s with no slide
+    },
+    // Telegraph floor markers (GAD spec): reserved danger pair, wind-up floors.
+    tel: {
+      core: 0xfff2dc, // #FFF2DC white-hot fill
+      edge: 0xff7a1a, // #FF7A1A orange outline
+      fillOp: 0.35,
+      edgeOp: 0.9,
+      light: 0.4,
+      heavy: 0.5,
+      boss: 0.8,
+    },
+    mut: {
+      acidT: 2,
+      acidR: 1.15,
+      acidDps: 5,
+      burstR: 2.4,
+      burstDmg: 18,
+      bleedT: 2.4,
+      bleedDps: 4,
+      freezeT: 1.5,
+    },
+    corpse: '#EADBC0', // edible corpse pulse outline
+  },
 };
 
 /** Flat list of [path, value] for the debug panel. */

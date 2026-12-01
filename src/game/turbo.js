@@ -103,6 +103,17 @@ export const turboAuraOpacity = () => auraMat.opacity;
 const col = () => new THREE.Color((CLASSES[run.cls] && CLASSES[run.cls].rc) || '#ffd040').getHex();
 /** Called every frame from sync.js once the rat is placed. */
 export function syncTurboFx(dt) {
+  if (run.mode === 'run') {
+    const on = (run.frenzyT || 0) > 0 && G.state === 'play';
+    const want = on ? 0.75 + 0.15 * Math.sin((G.time || 0) * 12) : 0;
+    auraMat.opacity += (want - auraMat.opacity) * Math.min(1, dt * 12);
+    auraMat.color.setHex(0xff3a20); // Frenzy rim tint, replacing turbo
+    aura.position.set(P.x, P.y + 0.6, P.z);
+    aura.scale.setScalar(2.6 + 0.3 * Math.sin((G.time || 0) * 16));
+    aura.visible = auraMat.opacity > 0.02;
+    if (dome) dome.visible = false;
+    return;
+  }
   const boosted = P.turboT > 0 && G.state !== 'menu', armed = !!G.turboHeld && G.state === 'play';
   const want = boosted ? 0.85 : armed ? 0.35 + 0.15 * Math.sin(G.time * 10) : 0;
   auraMat.opacity += (want - auraMat.opacity) * Math.min(1, dt * 12);

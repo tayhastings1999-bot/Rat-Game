@@ -280,3 +280,11 @@ body.combat #contracts{opacity:.25}
 @keyframes colUp{0%{transform:scale(1.35);color:var(--p4)}100%{transform:scale(1)}}
 @keyframes colDown{0%{transform:translateX(-4px);color:#fff}50%{transform:translateX(4px)}100%{transform:none}}
 body:not(.playing) #colonyHud{display:none}
+
+/* Bite, Mutate, Escape: invincibility debug overlay (?debug) and mutation cards */
+#invDebug{position:fixed;right:14px;bottom:14px;z-index:20;min-width:88px;padding:6px 8px 8px;background:rgba(11,10,16,.85);border:1px solid var(--chrome-lo);color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}
+#invDebug span{display:block;margin-bottom:4px}
+#invDebug i{display:block;height:4px;background:#fff2dc;max-width:100%}
+#invDebug.on{color:#ff7a1a;border-color:#ff7a1a}
+.mutate-panel .mutate-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mutate-panel .card .key{margin-right:8px}

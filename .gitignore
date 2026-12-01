@@ -2,3 +2,9 @@ node_modules/
 dist/
 scripts/out/
 scripts/_*.mjs
+
+# Unapproved local action clips (Rat 6 drafts). Load when present; do not commit.
+public/sprites/action_v1
+public/sprites/action_v1/
+public/sprites/atlas_*_gnaw*
+public/sprites/atlas_*_dodge*

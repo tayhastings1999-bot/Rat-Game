@@ -5,7 +5,7 @@
 import { rand, randi, clamp, angD, pick, keep, TAU, PI2 } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { scene } from '../render/renderer.js';
-import { fx, puff, spark, blood, dnum, swipeFx } from '../fx/fx.js';
+import { fx, puff, spark, blood, dnum, swipeFx, floorMarker } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { banner } from '../ui/hud.js';
 import { M, G as GRAV, toW, tileAt, floorY, solidFor, flowDir, collideBody, DRY, freeSpot, nearFree } from '../world/grid.js';
@@ -197,7 +197,20 @@ export function flyTo(e, dt, tx, ty, tz, sp) {
 
 // ---------- attack building blocks (shared with bosses) ----------
 /** Wind up for t seconds (flashing red), then run fn. */
-export function wait(e, t, fn, up = 0, tk) { e.st = 'wind'; e.tt = t; e.tel = t; e.tel0 = t; e.act = fn; e.up = up; e.tk = tk || e.tkNext || 'melee'; }
+export function wait(e, t, fn, up = 0, tk) {
+  tk = tk || e.tkNext || 'melee';
+  if (run.mode === 'run') {
+    const Tel = TUNE.runMode.tel;
+    const min = e.boss ? Tel.boss : (e.heavy || e.type === 'brute' ? Tel.heavy : Tel.light);
+    t = Math.max(t, min);
+    // Leap and shot tells are drawn at the landing / puddle, not under the body.
+    if (tk !== 'leap' && tk !== 'shot') {
+      const R = tk === 'area' || e.heavy || e.type === 'brute' ? (e.r || 1) + 2.4 : (e.r || 0.5) + 1.3;
+      floorMarker(e.x, floorY(e.x, e.z), e.z, R, t);
+    }
+  }
+  e.st = 'wind'; e.tt = t; e.tel = t; e.tel0 = t; e.act = fn; e.up = up; e.tk = tk;
+}
 /** Telegraph colours: red = melee, purple = projectile, yellow = area. */
 export const TK_COL = { melee: 0xff2a1a, shot: 0xb050ff, area: 0xffc020 };
 export function bite(e, R, dmg) {
@@ -235,6 +248,7 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
   const ty = floorY(tx, tz);
   fx('warn', tx, ty, tz, R, 0xff7a1a, wind + dur, 0, 0.45);
   fx('ring', tx, ty, tz, R, 0xff4a2a, wind + dur, 0, 0.9);
+  if (run.mode === 'run') { wind = Math.max(wind, TUNE.runMode.tel.light); floorMarker(tx, ty, tz, R, wind); }
   wait(e, wind, e => {
     Object.assign(e, {
       st: 'leap', tt: dur, lt: dur, sx: e.x, sy: e.y, sz: e.z, tx, ty, tz, lh: hgt,
@@ -244,7 +258,7 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
         if (after && !e.dead) after(e);
       },
     });
-  });
+  }, 0, 'leap');
 }
 /** `aim(e)` may return a heading (bosses lead you); `bounces` ricochets off walls, re-aiming each time. */
 export function chargeStart(e, wind, spd, dur, aim, bounces = 0) {
@@ -373,7 +387,11 @@ export const MOBAI = {
     e.jk -= dt;
     if (e.jk <= 0) { e.jk = rand(0.07, 0.2); e.lat = rand(-2.4, 2.4); }
     groundChase(e, dt, sp, d < 3 ? e.lat * 0.4 : e.lat);
-    if (e.cd <= 0 && d < e.r + 0.8) { e.cd = 0.8; bite(e, 0.9, e.dmg); }
+    if (e.cd <= 0 && d < e.r + 0.8) {
+      e.cd = 0.8;
+      if (run.mode === 'run') wait(e, TUNE.runMode.tel.light, e => bite(e, 0.9, e.dmg));
+      else bite(e, 0.9, e.dmg);
+    }
   },
   tick(e, dt, dx, dz, d, sp) {
     e.jk -= dt;
@@ -575,6 +593,7 @@ export function updateEnemies(dt0, cap) {
       e.dead = true; run.kills++; run.pitKills = (run.pitKills || 0) + 1; addXP(e.xp || 1); continue;
     }
     // Poison and burn ticks.
+    if (e.freezeT > 0) e.freezeT = Math.max(0, e.freezeT - dt);
     if (e.pT > 0 || e.bT > 0) {
       e.dT -= dt;
       if (e.dT <= 0) {

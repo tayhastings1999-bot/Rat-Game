@@ -163,6 +163,7 @@ export function tickFood(dt) {
 /** Health drains all the time: drainZone0 in the first zone, then drainBase + drainPerZone × zone, in HP per second. */
 export const drainRate = () => ((run.tier || 0) === 0 ? TUNE.food.drainZone0 : TUNE.food.drainBase + TUNE.food.drainPerZone * (run.tier || 0)) * (run.drainM || 1);
 function drain(dt) {
+  if (run.mode === 'run') return; // Bite, Mutate, Escape: health drain is off
   if (G.god || G.state !== 'play') return;
   run.hp -= drainRate() * dt;
   run.drained = (run.drained || 0) + drainRate() * dt;

@@ -9,7 +9,7 @@ import { flameTex } from '../render/textures.js';
 import { blood, spark, puff, boom, decal, gore, dnum, killPop } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { floorY } from '../world/grid.js';
-import { warn } from './hazards.js';
+import { warn, puddle } from './hazards.js';
 import { spawnEnemy } from '../entities/mobs.js';
 import { onBossDeath } from '../entities/bosses.js';
 import { streakHit, streakBreak } from '../game/swarm.js';
@@ -29,6 +29,7 @@ import { scabDown } from '../game/personality.js';
 import { die } from '../ui/screens.js';
 import { tryParry } from '../game/signature.js';
 import { turboGain } from '../game/turbo.js';
+import { isRunMode, cancelGnaw, frenzyMul } from '../game/runMode.js';
 import { dropVial, popVialsAt } from '../game/vials.js';
 import { dropFood, breakFoodAt } from '../game/food.js';
 import { lowHealth } from '../game/announcer.js';
@@ -102,6 +103,10 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (gm < 1) { d *= gm; kb *= 0.2; }
   if (e.recov > 0 && !e.boss) { d *= 1.25; if (!e.openShown) { e.openShown = true; dnum(e.x, e.y + e.h + 0.6, e.z, 'OPEN', 'crit'); } } // punish the overextension
   if (e.boss) d *= onBossHit(e, d) * (e.armored || 1); // exposed bosses take more; bursts break their poise; iron-hided variants less
+  if (isRunMode()) {
+    d *= frenzyMul().dmg * (run.mutDmg || 1);
+    if (run.mut && run.mut.shatter && src === 'primary' && (e.freezeT || 0) > 0) d *= 2;
+  }
   d = Math.max(1, Math.round(d));
   e.hp -= d;
   const F = TUNE.feel;
@@ -124,6 +129,16 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   feelEvent('hit', { dmg: d, crit });
   if (!quiet || crit || Math.random() < 0.3) dnum(e.x, e.y + e.h + 0.3, e.z, d, crit ? 'crit' : '');
   if (melee && st.meleeLeech) run.hp = Math.min(st.maxHp, run.hp + st.meleeLeech * st.healMul);
+  if (isRunMode() && run.mut) {
+    if (run.mut.acidBolt && src === 'primary' && !e.dead) {
+      const A = TUNE.runMode.mut;
+      puddle('acid', e.x, e.z, A.acidR, A.acidT, 'p');
+    }
+    if (run.mut.coldSnap && src === 'special') {
+      e.freezeT = Math.max(e.freezeT || 0, TUNE.runMode.mut.freezeT);
+      e.stun = Math.max(e.stun || 0, TUNE.runMode.mut.freezeT);
+    }
+  }
   if (e.hp <= 0) kill(e);
   else maybeFlee(e);
 }
@@ -152,6 +167,7 @@ export function hurtP(d, from, raw) {
   }
   const tk = Math.max(TUNE.balance.minTaken, st.taken * (buffOn('ironmold') ? 0.6 : 1) * (puOn('iron') ? 1 - TUNE.powerups.ironCut : 1)); // st.taken comes from Armor; stacked cuts floor at minTaken
   d = Math.max(1, Math.round(d * tk * (1 + 0.1 * run.tier) * (run.powDmg || 1)));
+  if (isRunMode() && P.gnaw) cancelGnaw('hit');
   run.hp -= d;
   run.dHurt = (run.dHurt || 0) + d;
   if (G.qa) G.qa.hurt(d, from, raw);
@@ -196,12 +212,20 @@ export function kill(e) {
   decal(e.x, floorY(e.x, e.z) + 0.01, e.z, rand(GR.decalMin, GR.decalMax) * (big ? GR.decalBig : 1) * (e.sc || 1), e.blood);
   killPop(e.x, e.y + e.h * 0.5, e.z, e.blood, big);
   feelEvent(e.boss ? 'bossDeath' : 'kill', { boss: !!e.boss, elite: !!e.elite });
+  if (isRunMode() && run.mut && run.mut.bloatBurst && run.frenzyT > 0 && !e.boss && !G._bursting) {
+    const B = TUNE.runMode.mut;
+    G._bursting = true;
+    puff(e.x, e.y + e.h * 0.4, e.z, 0x8e9a70, 10, 3);
+    aoe(e.x, e.y, e.z, B.burstR, B.burstDmg, 4, 'special');
+    G._bursting = false;
+  }
   // Small fry die with a short ragdoll tumble (sync.js) and lose a few chunks now.
   const rag = !e.boss && !e.pred && !e.mesh && !e.rival && e.type !== 'nest';
   gore(e, e.boss ? GR.gibBossMul : rag ? GR.gibRagMul : GR.gibMul);
   if (rag && W.corpses.length < GR.corpseCap) {
     const a = e.hitA ?? e.ang + Math.PI, v = e.fly ? 2 : 3.5 + Math.min(6, Math.hypot(e.kx || 0, e.kz || 0) * 0.4);
-    W.corpses.push({ type: e.type, x: e.x, y: e.y, z: e.z, ang: e.ang, sc: e.sc || 1, ph: e.ph || 0, vx: Math.sin(a) * v, vy: e.fly ? 0 : rand(3, 5.5), vz: Math.cos(a) * v, rx: 0, rz: 0, sx: rand(-9, 9), sz: rand(-9, 9), t: 0, life: e.fly ? 0.9 : 0.6, fly: e.fly, blood: e.blood, col: e.col, h: e.h, gph: e.gph || 0 });
+    const fresh = isRunMode() ? TUNE.runMode.gnaw.fresh : 0;
+    W.corpses.push({ type: e.type, x: e.x, y: e.y, z: e.z, ang: e.ang, sc: e.sc || 1, ph: e.ph || 0, vx: Math.sin(a) * v, vy: e.fly ? 0 : rand(3, 5.5), vz: Math.cos(a) * v, rx: 0, rz: 0, sx: rand(-9, 9), sz: rand(-9, 9), t: 0, life: fresh ? fresh + 0.8 : (e.fly ? 0.9 : 0.6), fly: e.fly, blood: e.blood, col: e.col, h: e.h, gph: e.gph || 0, freshT: fresh, bites: 0, eaten: false });
   }
   if (e.bounty) bountyKill(e);
   if (e.thief) thiefDown(e);

@@ -62,13 +62,14 @@ import { tickNest, tierHp } from './game/nests.js';
 import { fadeU } from './render/fade.js';
 import { FAMILIES, curD, dName, levelSeed } from './data/world.js';
 import { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS } from './data/levels.js';
+import { sliceApi } from './game/runMode.js';
 
 export function debugApi(state) {
   initDebugPanel();
   // Browser automation (the test harnesses) skips the exit tally card; a person on ?debug still sees it.
   if (navigator.webdriver) state.G.testNoTally = true;
   return {
-    ...state, M, demoAI, qa: { ...qa, staticChecks }, hud, renderSlots, dropFood,
+    ...state, ...sliceApi(), M, demoAI, qa: { ...qa, staticChecks }, hud, renderSlots, dropFood,
     CLASSES, liveClass, runes: { placeRune, takeRune, bossGear, placeFragment, takeFragment, fragmentSpot, FRAGMENTS, fragCount, greatRune }, announcer: { callName, callout, foodShot, CALLOUTS }, checkpoint, realmLevels, saveMeta, music3: { stems, mixFor, stemsOn, updateStems, nextBar, BAR, settings }, PRIM, SPECIALS, SIGS, startRun, menu, enterSewer, exitRoad, exitLadder, exitSecret, spawnBoss, spawnEnemy, pickType, TUNE, tuneEntries, setTune,
     hit, die, pause, pickSlot, renderMenu, save, loadSlot, readSlot, shop: { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys }, coop, fakePads, asPlayer, dropKey, freeSpot, pressE, unlockGate, pipeNear, dropPowerup, grantPowerup, puOn, puList, POWERUPS, pingFinds, tallyCalc, tallyContinue, growStats, fadeU, FAMILIES, setupWorld, curD, dName, levelSeed, LEVELS: { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS }, HOWTO, spawnReaper, throwVial, dropVial, popVialsAt, tickThieves, robberAI, turboBlast, turboGain, turboAuraOpacity, breakFoodAt, drainRate, tickNest, tierHp, addXP, gainXP: addXP, chewTarget, useTarget, grabTarget, audioReady, music, musicLevel, renderer, scene, world, update, sync, animate, story: storyApi, streakHit, streakMul, dropCarry, kill, rummage, addPred, scentInfo, trapCount, springTrap, ductInfo,
     /** A marked drainpipe (the only climbable wall): stand point, outward normal, top. */

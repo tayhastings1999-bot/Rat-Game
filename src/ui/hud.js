@@ -44,11 +44,20 @@ export function renderSlots() {
     (SIGS[run.cls] ? `<div class="slot sig" title="G · ${SIGS[run.cls].name}: ${SIGS[run.cls].desc}">${ICON.sig}<i class="cd" id="sigCd"></i><em>G</em></div>` : '') +
     `<div class="slot vial" title="Z · Rot Vial: burst of rot around you (max ${TUNE.vials.max})">${ICON.vial}<em>Z</em><span class="cnt" id="vialN">${run.vials || 0}</span></div>` +
     flaskSlot() +
-    (BLASTS[run.cls] ? `<div class="slot turbo" title="X · ${BLASTS[run.cls].name}: ${BLASTS[run.cls].desc} Hold X with Q or G for a turbo special or signature.">${ICON.turbo}<em>X</em></div>` : '');
+    (run.mode === 'run' ? `<div class="slot" title="E · Gnaw a fresh corpse (hold to gorge, up to 3 bites). Shift to dodge."><em>E</em><span class="cnt">GN</span></div>` :
+    BLASTS[run.cls] ? `<div class="slot turbo" title="X · ${BLASTS[run.cls].name}: ${BLASTS[run.cls].desc} Hold X with Q or G for a turbo special or signature.">${ICON.turbo}<em>X</em></div>` : '');
   $('items').innerHTML = '';
 }
 
 function objective() {
+  if (run.mode === 'run' && run.slice) {
+    const s = run.slice;
+    const names = ['Drain Mouth', 'Pipe Junction', 'Gnaw Den', 'Overflow', "Rat King's Court"];
+    const name = names[s.room] || 'Arena';
+    if (s.phase === 'boss' || s.room >= 4) return G.boss ? (G.boss.revealed ? 'Boss awake · finish it' : 'The boss is in this room') : 'The boss room';
+    if (s.phase === 'picking' || s.phase === 'clearing') return name + ' · room cleared · pick a mutation';
+    return `${name} · wave ${(s.wave || 0) + 1}/${s.waves || 1} · kill every wave`;
+  }
   const key = !isSewer() ? (run.keys && run.lvlBoss ? ' · Manhole unlocked: descend into the sewer' : ' · Manhole locked until the boss falls') : '';
   const ot = objText(), sec = secretText();
   if (sec) return sec;
@@ -70,12 +79,17 @@ function playerPanels() {
     const p = coop.on ? coop.players.find(q => q.i === i) : i === 0 ? { i: 0 } : null, col = css(TUNE.coop.colors[i]);
     if (!p) { out.push(`<div class="pp off" style="--pc:${col}"><b class="nm">PRESS START</b><span class="sub px">${coop.on ? `insert cheese · tokens ${tok}` : 'insert cheese'}</span></div>`); continue; }
     const cur = !coop.on || p.i === coop.active, q = cur ? P : p.P, r = cur ? run : p.run, s = cur ? st : p.st, C = CLASSES[r.cls];
-    const name = C.name.split(' ').pop().toUpperCase(), tb = Math.max(0, Math.min(100, (r.turbo || 0) / TUNE.turbo.segments * 100)), hot = (r.streak || 0) > TUNE.turbo.streak.minHits;
+    const name = C.name.split(' ').pop().toUpperCase();
+    const frenzyOn = r.mode === 'run';
+    const tb = frenzyOn
+      ? Math.max(0, Math.min(100, (r.frenzyT > 0 ? (r.frenzyT / (TUNE.runMode.frenzy.duration || 6)) : (r.frenzy || 0) / (TUNE.runMode.frenzy.max || 100)) * 100))
+      : Math.max(0, Math.min(100, (r.turbo || 0) / TUNE.turbo.segments * 100));
+    const hot = frenzyOn ? (r.frenzyT || 0) > 0 : (r.streak || 0) > TUNE.turbo.streak.minHits;
     const state = q.out ? 'OUT' : q.downed ? `DOWN ${Math.max(0, Math.ceil(TUNE.coop.downTime - (q.downT || 0)))}s` : '';
     out.push(`<div class="pp on${q.downed || q.out ? ' down' : ''}" style="--pc:${col}"><b class="nm">P${i + 1} ${name}</b>` +
       `<span class="hpn px">${state || Math.ceil(Math.max(0, r.hp))}</span>` +
       `<span class="meta px"><em>GOLD ${String(Math.floor(run.scrap)).padStart(4, '0')}</em><br>KEY x${run.keys || 0}  VIAL x${r.vials || 0}</span>` +
-      `<i class="hpb"><s style="width:${Math.max(0, r.hp) / (s.maxHp || 1) * 100}%"></s></i><i class="cmb${hot ? ' ready' : ''}" title="turbo${hot ? ' · streak bonus' : ''}"><s style="width:${tb}%"></s></i></div>`);
+      `<i class="hpb"><s style="width:${Math.max(0, r.hp) / (s.maxHp || 1) * 100}%"></s></i><i class="cmb${hot ? ' ready' : ''}" title="${frenzyOn ? (hot ? 'Frenzy' : 'Frenzy meter') : 'turbo'}${!frenzyOn && hot ? ' · streak bonus' : ''}"><s style="width:${tb}%"></s></i></div>`);
   }
   return out.join('');
 }

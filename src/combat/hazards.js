@@ -17,7 +17,7 @@ for (let i = 0; i < PUD_CAP; i++) {
   pudSpr.push(s);
 }
 /** kind → [colour, damage per tick]. Enemy-owned puddles ('e') hurt the rat; 'p' ones hurt the horde. */
-const PUD = { fire: [0xff7a2a, 5], poison: [0x8ad040, 4], sludge: [0x6ab030, 9], pfire: [0xff9a3a, 12] };
+const PUD = { fire: [0xff7a2a, 5], poison: [0x8ad040, 4], sludge: [0x6ab030, 9], pfire: [0xff9a3a, 12], acid: [0x9be06a, 5] };
 
 export function puddle(kind, x, z, R, t, own) {
   if (W.puddles.length >= PUD_CAP) W.puddles.shift();

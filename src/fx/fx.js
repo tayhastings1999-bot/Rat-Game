@@ -15,13 +15,15 @@ import { feelEvent } from './feelEvents.js';
 
 export const ringGeo = new THREE.RingGeometry(0.86, 1, 32);
 export const discGeo = new THREE.CircleGeometry(1, 32);
+export const markerRingGeo = new THREE.RingGeometry(0.92, 1, 32);
 
 const fxs = [];
 /** Expanding ring, flat disc, or pulsing 'warn' telegraph on the ground. */
 export function fx(kind, x, y, z, R, col, life, ang = 0, op = 0.8) {
   let f = fxs.find(f => !f.on && f.kind === kind);
   if (!f) {
-    const m = new THREE.Mesh(kind === 'disc' || kind === 'warn' ? discGeo : ringGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const geo = kind === 'disc' || kind === 'warn' || kind === 'markerFill' ? discGeo : kind === 'markerRing' ? markerRingGeo : ringGeo;
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, depthTest: true }));
     m.rotation.x = -PI2;
     const g = new THREE.Group();
     g.add(m);
@@ -34,6 +36,15 @@ export function fx(kind, x, y, z, R, col, life, ang = 0, op = 0.8) {
   f.g.position.set(x, y + 0.06, z);
   f.g.visible = true;
   return f;
+}
+
+/** Act 1 telegraph: 2 px-ish #FF7A1A outline at full size, #FFF2DC fill growing 0–100%. */
+export function floorMarker(x, y, z, R, t, o = {}) {
+  const Tel = TUNE.runMode.tel;
+  const edge = o.edge ?? Tel.edge;
+  const core = o.core ?? Tel.core;
+  fx('markerRing', x, y + 0.02, z, R, edge, t, 0, o.edgeOp ?? Tel.edgeOp);
+  fx('markerFill', x, y + 0.01, z, R, core, t, 0, o.fillOp ?? Tel.fillOp);
 }
 
 const pfxs = [];
@@ -309,8 +320,16 @@ export function tickFx(dt) {
     f.life -= dt;
     const k = 1 - f.life / f.max;
     if (f.life <= 0) { f.on = false; f.g.visible = false; continue; }
-    f.g.scale.setScalar(f.kind === 'ring' ? f.R * (0.25 + 0.75 * k) : f.R);
-    f.m.material.opacity = f.kind === 'warn' ? (0.18 + 0.4 * k) * (0.75 + 0.25 * Math.sin(G.time * 30)) : f.op * (1 - k);
+    if (f.kind === 'markerRing') {
+      f.g.scale.setScalar(f.R); // full size from the first frame
+      f.m.material.opacity = f.op;
+    } else if (f.kind === 'markerFill') {
+      f.g.scale.setScalar(f.R * Math.max(0.04, k)); // fill grows across the wind-up
+      f.m.material.opacity = f.op;
+    } else {
+      f.g.scale.setScalar(f.kind === 'ring' ? f.R * (0.25 + 0.75 * k) : f.R);
+      f.m.material.opacity = f.kind === 'warn' ? (0.18 + 0.4 * k) * (0.75 + 0.25 * Math.sin(G.time * 30)) : f.op * (1 - k);
+    }
   }
   for (const f of pfxs) {
     if (!f.on) continue;

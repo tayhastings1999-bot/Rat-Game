@@ -24,6 +24,7 @@ import { openGate, checkUnlocks } from '../game/flow.js';
 import { creatureMesh } from '../render/pools.js';
 import { BOSS_VARIANTS } from '../data/levels.js';
 import { TUNE } from '../tuning.js';
+import { isRunMode, onSliceBossDeath } from '../game/runMode.js';
 
 /** "and Brood" variants call the zone's families in around them. */
 function callBrood(e) {
@@ -503,6 +504,7 @@ export function onBossDeath(e) {
   G.shake = 1;
   for (const o of W.enemies) if (!o.boss && !o.dead && o.type !== 'nest' && Math.hypot(o.x - e.x, o.z - e.z) < 14) o.hp = Math.min(o.hp, 1);
   const gy = floorY(e.x, e.z);
+  if (isRunMode()) { run.bossDone = true; onSliceBossDeath(); return; }
   addXP(220);
   for (let i = 0; i < 30; i++) scrapDrop(e.x, gy, e.z);
   addChest(e.x, gy, e.z, isSewer());

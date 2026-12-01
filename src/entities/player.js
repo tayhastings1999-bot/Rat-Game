@@ -24,6 +24,11 @@ import { TUNE } from '../tuning.js';
 import { boltTarget } from '../world/setpieces.js';
 import { tryTurboMove } from '../game/turbo.js';
 import { puOn } from '../game/powerups.js';
+import {
+  isRunMode, tryStartDodge, tryStartGnaw, setGnawHeld, setDodgeDirHook, moveAccel,
+  frenzyMul, dodgeTune, dodgeAllowsAttack, bufferInput, noteInput, markMoveStart,
+  freshCorpseNear, attackBuffered, clearAttackBuffer,
+} from '../game/runMode.js';
 
 export const keys = {};
 /** On-screen joystick (touch). x = right, y = forward, each -1..1. */
@@ -55,16 +60,31 @@ export function stepPlayer(dt) {
   if (t === 11 && P.y < DUCT_TOP) P.squeeze = true;
   // Walking into a crevice squeezes you in automatically (no extra button needed).
   if (L && P.onGround && !P.carry) { const ax = P.x + wx * 0.7, az = P.z + wz * 0.7, ta = tileAt(ax, az); if ((ta === 5 && P.y < topAt(toG(ax), toG(az)) - 0.1) || (ta === 11 && P.y < DUCT_TOP)) P.squeeze = true; }
-  const spd = mag * st.speed * (1 + 0.03 * (run.blood || 0)) * (buffOn('puffcap') ? 1.35 : 1) * (wet ? 0.62 : 1) * (P.squeeze ? 0.55 * st.squeezeMul : 1) * (P.carry ? 1 - P.carry.mass : 1) * (P.gmul > 1.2 ? 0.85 : 1) * (P.slowT > 0 ? 0.6 : 1) * (carryingWheel() ? 0.78 : 1) * (puOn('quick') ? TUNE.powerups.quickSpd : 1);
-  P.rollCd -= dt;
+  const fr = isRunMode() ? frenzyMul() : { dmg: 1, spd: 1 };
+  const spd = mag * st.speed * fr.spd * (1 + 0.03 * (run.blood || 0)) * (buffOn('puffcap') ? 1.35 : 1) * (wet ? 0.62 : 1) * (P.squeeze ? 0.55 * st.squeezeMul : 1) * (P.carry ? 1 - P.carry.mass : 1) * (P.gmul > 1.2 ? 0.85 : 1) * (P.slowT > 0 ? 0.6 : 1) * (carryingWheel() ? 0.78 : 1) * (puOn('quick') ? TUNE.powerups.quickSpd : 1);
+  if (!isRunMode()) P.rollCd -= dt;
   if (P.roll > 0) {
     P.roll -= dt;
-    const rs = st.speed * TUNE.player.rollSpeed;
-    P.vx = P.rdx * rs;
-    P.vz = P.rdz * rs;
+    if (isRunMode()) {
+      const rs = dodgeTune().speed;
+      P.vx = P.rdx * rs;
+      P.vz = P.rdz * rs;
+    } else {
+      const rs = st.speed * TUNE.player.rollSpeed;
+      P.vx = P.rdx * rs;
+      P.vz = P.rdz * rs;
+    }
   } else if (P.lock > 0) P.lock -= dt;
-  else {
-    const ice = curD().ice && P.onGround, a = 1 - Math.exp(-(P.onGround ? (ice ? 3.2 : 16) : 7) * dt);
+  else if (isRunMode() && P.flinch > 0) {
+    P.vx += (0 - P.vx) * (1 - Math.exp(-moveAccel(false) * dt));
+    P.vz += (0 - P.vz) * (1 - Math.exp(-moveAccel(false) * dt));
+  } else {
+    const ice = curD().ice && P.onGround;
+    const rate = isRunMode() ? moveAccel(!!L) : (P.onGround ? (ice ? 3.2 : 16) : 7);
+    const a = 1 - Math.exp(-rate * dt);
+    // Diagonal input is normalized above, so the speed is never higher than a straight line.
+    if (isRunMode() && L && !P._moveOn) { markMoveStart(); P._moveOn = true; }
+    if (isRunMode() && !L) P._moveOn = false;
     P.vx += (wx * spd - P.vx) * a;
     P.vz += (wz * spd - P.vz) * a;
   }
@@ -140,7 +160,16 @@ function coneTarget() {
 export function primary(dt) {
   if (colonyLeads()) { colonyAim(); return; } // the swarm prototype: attack surges the colony (with no rats left, the king fights alone)
   run.primT -= dt;
+  if (isRunMode()) {
+    if (P.gnaw) return;
+    if (P.roll > 0 && !dodgeAllowsAttack()) {
+      if (G.attack) bufferInput('attack');
+      return;
+    }
+    if (P.flinch > 0) return;
+  }
   if (run.primT > 0 || (P.squeeze && !P.inDuct) || P.chewing) return;
+  if (isRunMode() && P.roll > 0 && !dodgeAllowsAttack()) return;
   const PR = PRIM[CLASSES[run.cls].prim];
   const ax = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), az = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
   let dx, dz, t = null;
@@ -149,7 +178,7 @@ export function primary(dt) {
     const { fx: a, fz: b, rx, rz } = camBasis();
     dx = a * az + rx * ax;
     dz = b * az + rz * ax;
-  } else if (G.attack) {
+  } else if (G.attack || (isRunMode() && attackBuffered() && dodgeAllowsAttack())) {
     const m = G.aimAt || mouseAim(); // G.aimAt: the QA bot's aim point
     if (lk) { dx = lk.x - P.x; dz = lk.z - P.z; t = lk; }
     else if (m) {
@@ -164,12 +193,14 @@ export function primary(dt) {
   dx /= L; dz /= L;
   P.aimDist = Math.min(TUNE.aim.maxRange, L);
   PR.fire(dx, dz, t);
+  if (isRunMode()) clearAttackBuffer();
   run.primT = PR.cd * st.cd * st.tear / (puOn('quick') ? TUNE.powerups.quickRate : 1);
   P.aim = Math.atan2(dx, dz);
   P.aimT = 0.35;
 }
 
 export function startRoll() {
+  if (isRunMode()) { noteInput('dodge'); tryStartDodge(); return; }
   if (P.roll > 0 || P.rollCd > 0 || P.squeeze || P.chewing) return;
   if (P.carry) dropCarry();
   const { fx: fx0, fz, rx, rz } = camBasis(), [ix, iz] = moveInput();
@@ -183,6 +214,15 @@ export function startRoll() {
   puff(P.x, P.y + 0.1, P.z, 0x9a8a7a, 6, 2);
   sfx('roll');
 }
+
+// Camera-relative dodge direction for the slice (set once; tryStartDodge reads it).
+setDodgeDirHook(() => {
+  const { fx: fx0, fz, rx, rz } = camBasis(), [ix, iz] = moveInput();
+  let dx, dz;
+  if (ix || iz) { dx = fx0 * iz + rx * ix; dz = fz * iz + rz * ix; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; }
+  else { dx = Math.sin(P.facing); dz = Math.cos(P.facing); }
+  return { x: dx, z: dz };
+});
 
 export function toggleLock() {
   if (G.lockOn) { G.lockOn = null; return; }
@@ -257,6 +297,13 @@ export function chewTarget() {
 }
 export function pressE() {
   if (P.carry) { dropCarry(); return; }
+  if (isRunMode()) {
+    noteInput('gnaw');
+    setGnawHeld(true);
+    if (tryStartGnaw()) return;
+    if (freshCorpseNear()) { bufferInput('gnaw'); return; }
+    return; // slice: E is gnaw-only; no wall-chew or pickups
+  }
   if (colony.on && colonySpend()) return; // the swarm prototype: send rats to chew a gnaw point
   const u = useTarget();
   // When something to use and something to gnaw are both in reach, E goes to whichever is closer
@@ -457,8 +504,27 @@ export function tickInteractives(dt) {
  * ignores it. action is one of dead, roll, attack, special, squeeze, climb, jump, run, idle. */
 export function heroAnimState(p = P) {
   const moving = Math.hypot(p.vx || 0, p.vz || 0) > 0.4;
-  const action = p.downed || p.dead ? 'dead' : p.roll > 0 ? 'roll' : (p.swing > 0 || p.throwT > 0 || p.atk > 0) ? 'attack'
+  let action = p.downed || p.dead ? 'dead' : p.roll > 0 ? 'roll' : (p.swing > 0 || p.throwT > 0 || p.atk > 0) ? 'attack'
     : (run.specT > 0 || p.specialT > 0) ? 'special' : p.squeeze ? 'squeeze' : p.climbing ? 'climb'
     : !p.onGround ? 'jump' : moving ? 'run' : 'idle';
-  return { action, facing: p.facing || 0, squeeze: !!p.squeeze, dead: !!(p.downed || p.dead), moving };
+  let animT = null, loop = null;
+  if (isRunMode() && !(p.downed || p.dead)) {
+    if (p.roll > 0) {
+      action = 'dodge';
+      const tot = p.rollMax || dodgeTune().time;
+      animT = Math.max(0, tot - p.roll);
+      loop = false;
+    } else if (p.gnaw) {
+      const g = p.gnaw, Gnw = TUNE.runMode.gnaw;
+      if (g.phase === 'in') { action = 'gnawIn'; animT = g.t; loop = false; }
+      else if (g.phase === 'out') { action = 'gorgeOut'; animT = g.t; loop = false; }
+      else {
+        action = 'gnawLoop';
+        const off = g.phase === 'lunge' ? 0 : g.phase === 'chomp' ? Gnw.lunge : Gnw.lunge + Gnw.chomp;
+        animT = off + (g.t || 0);
+        loop = false;
+      }
+    }
+  }
+  return { action, facing: p.facing || 0, squeeze: !!p.squeeze, dead: !!(p.downed || p.dead), moving, animT, loop };
 }
