@@ -1,0 +1,986 @@
+{
+ "meta": {
+  "hero": "sneak",
+  "facing": "s",
+  "canvas": [
+   128,
+   160
+  ],
+  "anchor": [
+   64,
+   150
+  ],
+  "version": "action_v1"
+ },
+ "frames": {
+  "hero_sneak_gnawIn_s_00": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 60,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "in0_dip",
+   "mouth": {
+    "x": 62,
+    "y": 103
+   }
+  },
+  "hero_sneak_gnawIn_s_01": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 60,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "in1_crouch",
+   "mouth": {
+    "x": 62,
+    "y": 111
+   }
+  },
+  "hero_sneak_gnawIn_s_02": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 60,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "in2_low",
+   "mouth": {
+    "x": 62,
+    "y": 119
+   }
+  },
+  "hero_sneak_gnawLoop_s_00": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 60,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "lunge0",
+   "mouth": {
+    "x": 62,
+    "y": 121
+   }
+  },
+  "hero_sneak_gnawLoop_s_01": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 60,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "lunge1_open",
+   "mouth": {
+    "x": 62,
+    "y": 124
+   }
+  },
+  "hero_sneak_gnawLoop_s_02": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 80,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "chomp",
+   "mouth": {
+    "x": 62,
+    "y": 122
+   }
+  },
+  "hero_sneak_gnawLoop_s_03": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 150,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "pullback",
+   "mouth": {
+    "x": 63,
+    "y": 115
+   }
+  },
+  "hero_sneak_gorgeOut_s_00": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 70,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "swallow",
+   "mouth": {
+    "x": 62,
+    "y": 106
+   }
+  },
+  "hero_sneak_gorgeOut_s_01": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 128,
+    "h": 160
+   },
+   "sourceSize": {
+    "w": 128,
+    "h": 160
+   },
+   "anchor": {
+    "x": 64,
+    "y": 150
+   },
+   "pivot": {
+    "x": 0.5,
+    "y": 0.9375
+   },
+   "ms": 70,
+   "ai": true,
+   "aiTool": "derived from ai-flagged painted idle pixels (hero_sneak_idle_s_*, concept origin GenerateImage); action_v1 frames are script-only cut-out/rigid-move/overlap + hand pixel edits in sampled idle colours, no image generator",
+   "pose": "upright",
+   "mouth": {
+    "x": 62,
+    "y": 97
+   }
+  }
+ },
+ "actions": {
+  "gnawIn": {
+   "clip": "gnawIn",
+   "frames": [
+    "hero_sneak_gnawIn_s_00",
+    "hero_sneak_gnawIn_s_01",
+    "hero_sneak_gnawIn_s_02"
+   ],
+   "loop": false,
+   "ms": [
+    60,
+    60,
+    60
+   ],
+   "loopMs": 180,
+   "cancellable_from": 1,
+   "note": "cancellable from frame 2 (index 1) per R38"
+  },
+  "gnawLoop": {
+   "clip": "gnawLoop",
+   "frames": [
+    "hero_sneak_gnawLoop_s_00",
+    "hero_sneak_gnawLoop_s_01",
+    "hero_sneak_gnawLoop_s_02",
+    "hero_sneak_gnawLoop_s_03"
+   ],
+   "loop": false,
+   "ms": [
+    60,
+    60,
+    80,
+    150
+   ],
+   "loopMs": 350,
+   "contact": 2,
+   "contactMs": [
+    120,
+    200
+   ],
+   "maxLoops": 3,
+   "then": "gorgeOut",
+   "note": "heal/Frenzy tick on frame index 2 (chomp); dodge/attack/hit cancel on any frame (TUNE)"
+  },
+  "gorgeOut": {
+   "clip": "gorgeOut",
+   "frames": [
+    "hero_sneak_gorgeOut_s_00",
+    "hero_sneak_gorgeOut_s_01"
+   ],
+   "loop": false,
+   "ms": [
+    70,
+    70
+   ],
+   "loopMs": 140,
+   "note": "frame index 1 = exact idle f0 pixels"
+  }
+ },
+ "poses": {
+  "gnawIn": [
+   {
+    "key": "in0_dip",
+    "head": [
+     0,
+     6
+    ],
+    "ears": [
+     0,
+     6
+    ],
+    "jaw": [
+     0,
+     6
+    ],
+    "torso": [
+     0,
+     3
+    ],
+    "hips": [
+     0,
+     2
+    ],
+    "jaw_open": 0,
+    "tail_frame": 14,
+    "daggerL": [
+     0,
+     1
+    ],
+    "daggerR": [
+     0,
+     1
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -1
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      1
+     ]
+    },
+    "tail": [
+     0,
+     -2
+    ]
+   },
+   {
+    "key": "in1_crouch",
+    "head": [
+     0,
+     14
+    ],
+    "ears": [
+     0,
+     14
+    ],
+    "jaw": [
+     0,
+     14
+    ],
+    "torso": [
+     0,
+     8
+    ],
+    "hips": [
+     0,
+     5
+    ],
+    "jaw_open": 0,
+    "tail_frame": 2,
+    "daggerL": [
+     0,
+     3
+    ],
+    "daggerR": [
+     0,
+     3
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -3
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      3
+     ]
+    },
+    "tail": [
+     0,
+     -5
+    ]
+   },
+   {
+    "key": "in2_low",
+    "head": [
+     0,
+     21
+    ],
+    "ears": [
+     0,
+     21
+    ],
+    "jaw": [
+     0,
+     21
+    ],
+    "torso": [
+     0,
+     11
+    ],
+    "hips": [
+     0,
+     7
+    ],
+    "jaw_open": 2,
+    "tail_frame": 3,
+    "daggerL": [
+     0,
+     4
+    ],
+    "daggerR": [
+     0,
+     4
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -4
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      4
+     ]
+    },
+    "tail": [
+     0,
+     -7
+    ]
+   }
+  ],
+  "gnawLoop": [
+   {
+    "key": "lunge0",
+    "head": [
+     0,
+     22
+    ],
+    "ears": [
+     0,
+     22
+    ],
+    "jaw": [
+     0,
+     22
+    ],
+    "torso": [
+     0,
+     12
+    ],
+    "hips": [
+     0,
+     8
+    ],
+    "jaw_open": 4,
+    "tail_frame": 5,
+    "daggerL": [
+     0,
+     5
+    ],
+    "daggerR": [
+     0,
+     5
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -4
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      4
+     ]
+    },
+    "tail": [
+     0,
+     -8
+    ]
+   },
+   {
+    "key": "lunge1_open",
+    "head": [
+     0,
+     24
+    ],
+    "ears": [
+     0,
+     24
+    ],
+    "jaw": [
+     0,
+     24
+    ],
+    "torso": [
+     0,
+     12
+    ],
+    "hips": [
+     0,
+     8
+    ],
+    "jaw_open": 6,
+    "tail_frame": 7,
+    "daggerL": [
+     0,
+     5
+    ],
+    "daggerR": [
+     0,
+     5
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -4
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      4
+     ]
+    },
+    "tail": [
+     0,
+     -8
+    ]
+   },
+   {
+    "key": "chomp",
+    "head": [
+     0,
+     25
+    ],
+    "ears": [
+     0,
+     25
+    ],
+    "jaw": [
+     0,
+     25
+    ],
+    "torso": [
+     0,
+     12
+    ],
+    "hips": [
+     0,
+     8
+    ],
+    "jaw_open": 0,
+    "tail_frame": 9,
+    "daggerL": [
+     0,
+     5
+    ],
+    "daggerR": [
+     0,
+     5
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -4
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      4
+     ]
+    },
+    "tail": [
+     0,
+     -8
+    ]
+   },
+   {
+    "key": "pullback",
+    "head": [
+     1,
+     18
+    ],
+    "ears": [
+     1,
+     18
+    ],
+    "jaw": [
+     1,
+     18
+    ],
+    "head_whole": true,
+    "torso": [
+     0,
+     10
+    ],
+    "hips": [
+     0,
+     6
+    ],
+    "jaw_open": 0,
+    "tail_frame": 11,
+    "daggerL": [
+     0,
+     4
+    ],
+    "daggerR": [
+     0,
+     4
+    ],
+    "shear": {
+     "legA_shin": [
+      138,
+      -12,
+      -3
+     ],
+     "legB_shin": [
+      138,
+      -12,
+      3
+     ]
+    },
+    "tail": [
+     0,
+     -6
+    ]
+   }
+  ],
+  "gorgeOut": [
+   {
+    "key": "swallow",
+    "head": [
+     0,
+     9
+    ],
+    "ears": [
+     0,
+     9
+    ],
+    "jaw": [
+     0,
+     9
+    ],
+    "torso": [
+     0,
+     5
+    ],
+    "hips": [
+     0,
+     3
+    ],
+    "tail_frame": 14,
+    "daggerL": [
+     0,
+     2
+    ],
+    "daggerR": [
+     0,
+     2
+    ],
+    "tail": [
+     0,
+     -3
+    ]
+   },
+   {
+    "key": "upright",
+    "tail_frame": 0,
+    "tail": [
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "checks": [
+  {
+   "frame": "hero_sneak_gnawIn_s_00",
+   "top": 80,
+   "bottom": 150,
+   "height": 71,
+   "height_pct": 95.9,
+   "opaque": 2274,
+   "mask_pct": 19.61,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 19,
+   "speck_px": 0,
+   "pose": "in0_dip",
+   "ms": 60,
+   "mouth": [
+    62,
+    103
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawIn_s_01",
+   "top": 85,
+   "bottom": 150,
+   "height": 66,
+   "height_pct": 89.2,
+   "opaque": 2014,
+   "mask_pct": 15.89,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 27,
+   "speck_px": 2,
+   "pose": "in1_crouch",
+   "ms": 60,
+   "mouth": [
+    62,
+    111
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawIn_s_02",
+   "top": 88,
+   "bottom": 150,
+   "height": 63,
+   "height_pct": 85.1,
+   "opaque": 1801,
+   "mask_pct": 13.66,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 6,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 21,
+   "speck_px": 2,
+   "pose": "in2_low",
+   "ms": 60,
+   "mouth": [
+    62,
+    119
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawLoop_s_00",
+   "top": 89,
+   "bottom": 150,
+   "height": 62,
+   "height_pct": 83.8,
+   "opaque": 1754,
+   "mask_pct": 14.03,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 12,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 26,
+   "speck_px": 2,
+   "pose": "lunge0",
+   "ms": 60,
+   "mouth": [
+    62,
+    121
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawLoop_s_01",
+   "top": 89,
+   "bottom": 150,
+   "height": 62,
+   "height_pct": 83.8,
+   "opaque": 1705,
+   "mask_pct": 14.02,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 18,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 22,
+   "speck_px": 2,
+   "pose": "lunge1_open",
+   "ms": 60,
+   "mouth": [
+    62,
+    124
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawLoop_s_02",
+   "top": 89,
+   "bottom": 150,
+   "height": 62,
+   "height_pct": 83.8,
+   "opaque": 1684,
+   "mask_pct": 14.13,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 2,
+   "hole_fill_px": 21,
+   "speck_px": 2,
+   "pose": "chomp",
+   "ms": 80,
+   "mouth": [
+    62,
+    122
+   ]
+  },
+  {
+   "frame": "hero_sneak_gnawLoop_s_03",
+   "top": 95,
+   "bottom": 150,
+   "height": 56,
+   "height_pct": 75.7,
+   "opaque": 1885,
+   "mask_pct": 13.53,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 4,
+   "hole_fill_px": 21,
+   "speck_px": 2,
+   "pose": "pullback",
+   "ms": 150,
+   "mouth": [
+    63,
+    115
+   ]
+  },
+  {
+   "frame": "hero_sneak_gorgeOut_s_00",
+   "top": 82,
+   "bottom": 150,
+   "height": 69,
+   "height_pct": 93.2,
+   "opaque": 2170,
+   "mask_pct": 17.97,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 17,
+   "speck_px": 2,
+   "pose": "swallow",
+   "ms": 70,
+   "mouth": [
+    62,
+    106
+   ]
+  },
+  {
+   "frame": "hero_sneak_gorgeOut_s_01",
+   "top": 77,
+   "bottom": 150,
+   "height": 74,
+   "height_pct": 100.0,
+   "opaque": 2465,
+   "mask_pct": 22.68,
+   "bleed_px_tol0": 0,
+   "mask_on_transparent": 0,
+   "new_colours": 0,
+   "alpha": [
+    0,
+    255
+   ],
+   "feet_on_row": true,
+   "below_feet_row": 0,
+   "mouth_px": 0,
+   "smear_px": 0,
+   "hue_fix_px": 0,
+   "hole_fill_px": 0,
+   "speck_px": 0,
+   "pose": "upright",
+   "ms": 70,
+   "mouth": [
+    62,
+    97
+   ]
+  }
+ ]
+}

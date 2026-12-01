@@ -22,13 +22,16 @@ import { SIGS } from '../game/signature.js';
 import { BLASTS } from '../game/turbo.js';
 import { STAT_KEYS, STAT_NAMES } from '../game/stats.js';
 import { TUNE } from '../tuning.js';
-import { wantRunMode, onSlicePlayerDeath } from '../game/runMode.js';
+import { wantRunMode, onSlicePlayerDeath, clearAllBuffers } from '../game/runMode.js';
 
 const ov = $('overlay');
 export function show(h) { ov.innerHTML = h; ov.classList.remove('hide'); ov.scrollTop = 0; }
 export function hideOverlay() { ov.classList.add('hide'); document.activeElement?.blur(); }
 export function resume() {
   hideOverlay();
+  G.attack = false;
+  G.touchAttack = false;
+  clearAllBuffers();
   G.state = 'play';
   G.last = performance.now();
 }
@@ -185,6 +188,9 @@ export function renderMenu() {
 const storyTitle = () => { const n = chapter(), c = CHAPTERS[n]; return c ? `Chapter ${n} · ${c.t}` : n >= 8 ? 'Complete' : 'Not started'; };
 export function pause(on) {
   if (!on) { resume(); return; }
+  G.attack = false;
+  G.touchAttack = false;
+  clearAllBuffers();
   G.state = 'paused';
   show(`<div class="panel narrow frame"><div class="kick px">${fmt(run.time)} · Lv ${run.level} · ${dName()}</div><h2>Paused</h2>
     ${run.mods.map(m => `<p><span class="chip" style="--cc:${MODS[m].col}">${MODS[m].name}</span> ${MODS[m].desc}</p>`).join('')}

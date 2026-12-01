@@ -12,6 +12,7 @@ import { CLASSES } from '../data/classes.js';
 import { sfx } from '../audio/audio.js';
 import { puff, spark, dnum } from '../fx/fx.js';
 import { has } from '../render/atlas.js';
+import { setRunEventLog } from './feel.js';
 
 
 function show(h) {
@@ -44,7 +45,8 @@ export const wantRunMode = wantQ;
 /** True once this run is a Bite, Mutate, Escape slice. */
 export const isRunMode = () => run.mode === 'run';
 
-const hasGnawClip = (name) => has(`${run.cls || 'tank'}_${name}`, 'heroes');
+const clipBlocked = name => (RM().blockedClips || []).includes(name);
+const hasGnawClip = (name) => !clipBlocked(name) && has(`${run.cls || 'tank'}_${name}`, 'heroes');
 
 const RM = () => TUNE.runMode;
 const logCap = 80;
@@ -56,10 +58,11 @@ const buffers = { attack: 0, dodge: 0, gnaw: 0 };
 function nowT() { return typeof performance !== 'undefined' ? performance.now() : Date.now(); }
 function simT() { return run.time || 0; }
 
-function logEv(type, extra = {}) {
+export function logEv(type, extra = {}) {
   evLog.push({ t: simT(), type, ...extra });
   if (evLog.length > logCap) evLog.shift();
 }
+setRunEventLog(logEv);
 
 function markInput(kind) {
   pending[kind] = nowT();
@@ -258,6 +261,9 @@ function openMutationPick() {
     else break;
   }
   s.choices = choices.map(m => m.id);
+  G.attack = false;
+  G.touchAttack = false;
+  clearAllBuffers();
   G.state = 'mutate';
   show(`<div class="panel frame mutate-panel"><div class="kick px">Room cleared · pick 1 of 3</div>
     <h2>Mutate</h2>
@@ -515,8 +521,8 @@ function tickDodgeCharges(dt) {
 export function tryStartDodge() {
   if (!isRunMode()) return false;
   if (P.flinch > 0 && P.roll <= 0) { /* a hit-flinch still lets you dodge once it ends, via the buffer */ }
-  if (P.roll > 0) return false;
-  if ((P.rollCharges || 0) < 1) { buffers.dodge = RM().buffer; return false; }
+  if (P.roll > 0) return false; // leave a press in the 100–150 ms buffer
+  if ((P.rollCharges || 0) < 1) return false;
   if (P.gnaw) cancelGnaw('dodge');
   const D = dodgeTune();
   // Face / direction: stick or facing, same as the classic roll.
@@ -609,6 +615,7 @@ export function attackBuffered() {
   return isRunMode() && buffers.attack > 0;
 }
 export function clearAttackBuffer() { buffers.attack = 0; markStart('attack'); }
+export function clearAllBuffers() { buffers.attack = buffers.dodge = buffers.gnaw = 0; }
 
 export function markMoveStart() { if (isRunMode()) markStart('move'); }
 
@@ -664,8 +671,8 @@ export function sliceApi() {
     tryStartDodge, dodgeTune, dodgeAllowsAttack, cancelWindows, invState,
     inputLatency: () => ({ ...latencies }),
     events: () => evLog.slice(),
-    hasClip: (name, cls) => has(`${cls || run.cls || 'tank'}_${name}`, 'heroes'),
-    noteInput, bufferInput,
+    hasClip: (name, cls) => !clipBlocked(name) && has(`${cls || run.cls || 'tank'}_${name}`, 'heroes'),
+    noteInput, bufferInput, clearAllBuffers, attackBuffered, setDodgeDirHook,
     // Test helpers: wipe a room's wave and force the pick / boss.
     skipToPick() { if (!isRunMode()) return; beginPickCountdown(); run.slice.pickT = 0; openMutationPick(); },
     skipToBoss() { if (!isRunMode()) return; run.slice.room = RM().rooms; loadSliceRoom(); },

@@ -373,7 +373,7 @@ export const TUNE = {
   },
   feel: {
     // Hit-stop, trauma shake, flash, kill pop, low-HP vignette (combat.js, sync.js, hitstop.js, feel.js).
-    // Trash-kill hit-stop is render-only (sim keeps full dt). Elite/boss and non-kill hit-stop still slow the sim.
+    // All hit-stop is render-only (sim keeps full dt) and shares hitStopKillCd so freezes never chain.
     hitStopHit: 0.035, // crit or a heavy hit
     hitStopDmg: 40, // damage that counts as heavy
     hitStopHurt: 0.05, // the rat is hit
@@ -381,7 +381,7 @@ export const TUNE = {
     hitStopBig: 0.08, // elite / pred / brute / nest
     hitStopBoss: 0.3,
     hitStopCap: 0.35,
-    hitStopKillCd: 0.08, // after a kill freeze, ignore new kill freezes for this long (streaks cannot chain)
+    hitStopKillCd: 0.08, // after any hit-stop freeze, ignore new freezes for this long (they cannot chain)
     flashHit: 0.12, // enemy white flash, seconds
     shakeDecay: 1.6, // trauma units lost per second
     shakeCap: 1.2, // max trauma
@@ -474,6 +474,8 @@ export const TUNE = {
       freezeT: 1.5,
     },
     corpse: '#EADBC0', // edible corpse pulse outline
+    blockedClips: ['gnawLoop'], // art-failed clips: loader skips them and CLIP_FALLBACK plays
+    perfectSlowMo: 0.3, // cap on perfect-dodge sim slow-mo; at most once per dodge cooldown
   },
 };
 

@@ -41,9 +41,19 @@ Cancels: dodge, an attack input, taking a hit (short 0.18 s flinch), or releasin
 
 ## Sprite clips
 
-When a walk_v3 / action_v1 atlas is present under `public/sprites` (for example
-`action_v1/sewer_rat/gnaw/s/atlas_tank_gnaw_s.json` and the matching dodge file),
-run mode plays `gnawIn`, `gnawLoop`, `gorgeOut` and `dodge` for the Sewer Rat,
-using each frame's `ms` and `mouth` point. If those clip names are missing, the
-existing idle / roll / attack placeholder is used. Unapproved draft clips are
-not shipped with the game.
+South action atlases ship under `public/sprites/action_v1/<hero>/{gnaw,dodge}/s/`
+for all four heroes (Sewer Rat / `tank`, Slinger, Sneak, Warlock). The loader
+stitches each hero's `gnawIn`, `gorgeOut` and `dodge` clips into the heroes
+atlas and uses each frame's `ms` and `mouth` point.
+
+`TUNE.runMode.blockedClips` (default `['gnawLoop']`) is honoured even when the
+file is present: a blocked clip is skipped and the existing idle / roll / attack
+placeholder (`CLIP_FALLBACK`) plays instead. East facings are not shipped.
+
+## Floor markers (R38)
+
+In run mode the only telegraph colours are `#FFF2DC` core and `#FF7A1A` edge.
+Old red / yellow / purple wind-up rings are not drawn. A marker starts with the
+wind-up and stays until the damage resolves (Mawling pounce through the leap,
+Brute charge along the full path, Brute lob at the locked landing through
+impact). The outline radius equals the damage radius (slam is 3.9 u).

@@ -47,6 +47,56 @@ export function floorMarker(x, y, z, R, t, o = {}) {
   fx('markerFill', x, y + 0.01, z, R, core, t, 0, o.fillOp ?? Tel.fillOp);
 }
 
+const pathGeo = new THREE.PlaneGeometry(1, 1);
+
+function placePath(kind, x, y, z, dx, dz, length, width, col, life, op, grow) {
+  let f = fxs.find(f => !f.on && f.kind === kind);
+  if (!f) {
+    const m = new THREE.Mesh(pathGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, depthTest: true }));
+    m.rotation.x = -PI2;
+    const g = new THREE.Group();
+    g.add(m);
+    scene.add(g);
+    f = { kind, g, m };
+    fxs.push(f);
+  }
+  Object.assign(f, { on: true, life, max: life, R: length, op, path: true, grow, sx: x, sz: z, dx, dz, length, width });
+  f.m.material.color.set(col);
+  const len0 = grow ? Math.max(0.04, 0.04 * length) : length;
+  f.g.position.set(x + dx * len0 / 2, y + 0.06, z + dz * len0 / 2);
+  f.g.rotation.set(0, Math.atan2(dx, dz), 0);
+  f.g.scale.set(width, 1, len0);
+  f.g.visible = true;
+  return f;
+}
+
+/** R38 path marker: outline at full length, fill growing from the start toward the end. */
+export function floorPathMarker(x, y, z, dx, dz, length, width, t, o = {}) {
+  const Tel = TUNE.runMode.tel;
+  const L = Math.hypot(dx, dz) || 1;
+  const dirX = dx / L, dirZ = dz / L;
+  const len = Math.max(0.01, length), w = Math.max(0.01, width);
+  placePath('markerPathRing', x, y + 0.02, z, dirX, dirZ, len, w, o.edge ?? Tel.edge, t, o.edgeOp ?? Tel.edgeOp, false);
+  placePath('markerPathFill', x, y + 0.01, z, dirX, dirZ, len, w, o.core ?? Tel.core, t, o.fillOp ?? Tel.fillOp, true);
+}
+
+/** Live R38 markers (and, if any, leftover warn/ring telegraphs) for QA hooks. */
+export function activeMarkers() {
+  const out = [];
+  for (const f of fxs) {
+    if (!f.on) continue;
+    const col = f.m?.material?.color?.getHex?.() ?? 0;
+    if (f.kind === 'markerRing' || f.kind === 'markerFill') {
+      out.push({ kind: f.kind, x: f.g.position.x, y: f.g.position.y, z: f.g.position.z, R: f.R, life: f.life, max: f.max, col });
+    } else if (f.kind === 'markerPathRing' || f.kind === 'markerPathFill') {
+      out.push({ kind: f.kind, x: f.sx, y: f.g.position.y, z: f.sz, R: f.length, length: f.length, width: f.width, dx: f.dx, dz: f.dz, life: f.life, max: f.max, col });
+    } else if (f.kind === 'warn' || f.kind === 'ring') {
+      out.push({ kind: f.kind, x: f.g.position.x, y: f.g.position.y, z: f.g.position.z, R: f.R, life: f.life, max: f.max, col, legacy: true });
+    }
+  }
+  return out;
+}
+
 const pfxs = [];
 /** Four-frame pixel animation from the FX atlas (row 0 slash, 1 spark, 2 explosion). */
 export function pfx(row, x, y, z, size, life, o = {}) {
@@ -325,6 +375,15 @@ export function tickFx(dt) {
       f.m.material.opacity = f.op;
     } else if (f.kind === 'markerFill') {
       f.g.scale.setScalar(f.R * Math.max(0.04, k)); // fill grows across the wind-up
+      f.m.material.opacity = f.op;
+    } else if (f.kind === 'markerPathRing') {
+      f.g.position.set(f.sx + f.dx * f.length / 2, f.g.position.y, f.sz + f.dz * f.length / 2);
+      f.g.scale.set(f.width, 1, f.length);
+      f.m.material.opacity = f.op;
+    } else if (f.kind === 'markerPathFill') {
+      const len = f.length * Math.max(0.04, k);
+      f.g.position.set(f.sx + f.dx * len / 2, f.g.position.y, f.sz + f.dz * len / 2);
+      f.g.scale.set(f.width, 1, len);
       f.m.material.opacity = f.op;
     } else {
       f.g.scale.setScalar(f.kind === 'ring' ? f.R * (0.25 + 0.75 * k) : f.R);

@@ -4,6 +4,7 @@
 // latch on, pin what they outnumber and bite until it drops. It is your currency: spend
 // rats on the city's weak points (E at a gnaw point) or throw a few as bait (Q). Kills and
 // food breed more. Numbers live in TUNE.colony. Solo only for now.
+import { applyHitStop } from './hitstop.js';
 import { G, P, W, run } from '../core/state.js';
 import { TUNE } from '../tuning.js';
 import { rand, angD } from '../core/util.js';
@@ -167,7 +168,7 @@ export function colonyKill(e) {
   const n = Math.floor(colony.breed);
   colony.breed -= n;
   if (n) breedAt(n, e.x, e.y || 0, e.z);
-  if (e.colN) G.hitStop = Math.max(G.hitStop, 0.04);
+  if (e.colN) applyHitStop(G, 0.04);
 }
 /** Food eaten (after the king's heal): the colony feeds too. */
 export function colonyFeed(h, x, y, z) {

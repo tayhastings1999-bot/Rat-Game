@@ -10,6 +10,7 @@
 // are top-left pixel rects, converted here). A missing group or frame is not an error: callers check has()
 // and fall back to the procedural mesh (plan §7), and each miss is logged once.
 import * as THREE from 'three';
+import { TUNE } from '../tuning.js';
 
 const groups = new Map(), warned = new Set();
 const base = () => (import.meta.env?.BASE_URL || '/') + 'sprites/';
@@ -31,17 +32,29 @@ export function pixelTex(tex, kind = 'albedo') {
 export function normalizeAtlasJson(j) {
   if (!j || !j.meta) return j;
   const m = j.meta;
+  if (m.canvas && !m.size) m.size = Array.isArray(m.canvas) ? m.canvas : [m.canvas.w, m.canvas.h];
   if (m.size && !Array.isArray(m.size)) m.size = [m.size.w, m.size.h];
   if (m.image && !m.files) m.files = { albedo: m.image, mask: m.mask || null };
   const acts = j.actions || {};
+  const hero = m.hero || m.id;
+  const facing = m.facing;
   for (const [k, a] of Object.entries({ ...acts })) {
     if (!Array.isArray(a.frames)) continue;
-    const p = k.split('_'); if (p.length < 4) continue;
-    const dir = p.pop(), action = p.pop(), id = p.slice(1).join('_'), key = `${id}_${action}`;
+    const p = k.split('_');
+    let id, action, dir, key;
+    if (p.length >= 4) {
+      dir = p.pop(); action = p.pop(); id = p.slice(1).join('_'); key = `${id}_${action}`;
+    } else if (hero) {
+      action = k;
+      id = hero;
+      dir = facing;
+      key = `${id}_${action}`;
+    } else continue;
     const ms = a.ms || [], m0 = Math.min(...ms.filter(Boolean)), base = Number.isFinite(m0) ? m0 : 100;
     const prev = acts[key];
-    const next = { fps: 1000 / base, hold: ms.map(v => (v || base) / base), frames: a.frames.length, loop: a.loop !== false,
-      dirs: [...new Set([...(prev?.dirs || []), dir])] };
+    const dirs = dir ? [...new Set([...(prev?.dirs || []), dir])] : (prev?.dirs || undefined);
+    const next = { fps: 1000 / base, hold: ms.map(v => (v || base) / base), frames: a.frames.length, loop: a.loop !== false };
+    if (dirs) next.dirs = dirs;
     if (a.clip) next.clip = a.clip;
     if (a.iframes) next.iframes = a.iframes;
     if (a.contact != null) next.contact = a.contact;
@@ -152,9 +165,74 @@ export const frameKey = (grp, id, action, dir, n) => `${grp}_${id}_${action}_${d
 export const OPTIONAL_CLIP_ATLASES = [
   'action_v1/sewer_rat/gnaw/s/atlas_tank_gnaw_s.json',
   'action_v1/sewer_rat/dodge/s/atlas_tank_dodge_s.json',
+  'action_v1/slinger/gnaw/s/atlas_slinger_gnaw_s.json',
+  'action_v1/slinger/dodge/s/atlas_slinger_dodge_s.json',
+  'action_v1/sneak/gnaw/s/atlas_sneak_gnaw_s.json',
+  'action_v1/sneak/dodge/s/atlas_sneak_dodge_s.json',
+  'action_v1/warlock/gnaw/s/atlas_warlock_gnaw_s.json',
+  'action_v1/warlock/dodge/s/atlas_warlock_dodge_s.json',
   'atlas_tank_gnaw_s.json',
   'atlas_tank_dodge_s.json',
 ];
+
+/** Clip names in TUNE.runMode.blockedClips are skipped even when the atlas file is present. */
+export const blockedClipNames = () => new Set(TUNE.runMode?.blockedClips || []);
+
+export function clipActionName(key, a) {
+  if (typeof key === 'string') {
+    const p = key.split('_');
+    if (p.length >= 4 && p[0] === 'hero') return p[p.length - 2];
+    if (p.length >= 2) return p[p.length - 1];
+    if (p.length === 1) return key;
+  }
+  return a?.clip || key;
+}
+
+/** Drop blocked actions and their frames from an atlas JSON (mutates and returns `j`). */
+export function stripBlockedClips(j, blocked) {
+  const block = blocked instanceof Set ? blocked : new Set(blocked || TUNE.runMode?.blockedClips || []);
+  if (!block.size || !j?.actions) return j;
+  const dropAct = [];
+  const dropFr = new Set();
+  for (const [k, a] of Object.entries(j.actions)) {
+    const name = clipActionName(k, a);
+    if (!(block.has(k) || block.has(name) || [...block].some(b => k === b || k.endsWith('_' + b)))) continue;
+    dropAct.push(k);
+    if (Array.isArray(a?.frames)) for (const fr of a.frames) if (typeof fr === 'string') dropFr.add(fr);
+  }
+  for (const k of Object.keys(j.frames || {})) {
+    if ([...block].some(b => k.includes(`_${b}_`))) dropFr.add(k);
+  }
+  for (const k of dropAct) delete j.actions[k];
+  for (const k of dropFr) delete j.frames[k];
+  return j;
+}
+
+function stripBuiltAtlas(at, blocked) {
+  const block = blocked instanceof Set ? blocked : new Set(blocked || TUNE.runMode?.blockedClips || []);
+  if (!block.size || !at) return at;
+  for (const k of Object.keys(at.actions || {})) {
+    if (block.has(k) || [...block].some(b => k === b || k.endsWith('_' + b))) delete at.actions[k];
+  }
+  if (at.frames && typeof at.frames.keys === 'function') {
+    for (const k of [...at.frames.keys()]) {
+      if ([...block].some(b => k.includes(`_${b}_`))) at.frames.delete(k);
+    }
+  }
+  return at;
+}
+
+/** When an action_v1 atlas has no packed sheet, point each frame at frames/<key>.png (+ _m mask). */
+export function inferLooseClipFiles(j) {
+  if (!j?.frames) return j;
+  if (j.meta?.image || j.meta?.files?.albedo || (j.meta?.pages && j.meta.pages.length)) return j;
+  for (const [k, f] of Object.entries(j.frames)) {
+    if (!f) continue;
+    if (!f.file) f.file = `frames/${k}.png`;
+    if (!f.mask) f.mask = `frames/${k}_m.png`;
+  }
+  return j;
+}
 
 const isLoose = j => j && j.frames && Object.values(j.frames).some(f => f && f.file) && !j.meta?.image && !j.meta?.files?.albedo && !(j.meta?.pages && j.meta.pages.length);
 
@@ -223,6 +301,8 @@ async function fetchJson(url) {
 export async function loadClipAtlas(url) {
   const j = await fetchJson(url);
   if (!j || !j.frames) return null;
+  inferLooseClipFiles(j);
+  stripBlockedClips(j);
   let albedo = null, mask = null;
   if (isLoose(j)) {
     const packed = await packLooseAtlas(j, url);
@@ -241,6 +321,7 @@ export async function loadClipAtlas(url) {
   const errs = checkAtlasJson(j);
   if (errs.length) { warnOnce(`clip atlas ${url} invalid: ${errs.slice(0, 3).join('; ')}`); return null; }
   const at = buildFrames(j);
+  stripBuiltAtlas(at);
   const asTex = (img, kind) => {
     if (!img) return null;
     if (img instanceof THREE.Texture) return img;

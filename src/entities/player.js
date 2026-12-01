@@ -64,11 +64,15 @@ export function stepPlayer(dt) {
   const spd = mag * st.speed * fr.spd * (1 + 0.03 * (run.blood || 0)) * (buffOn('puffcap') ? 1.35 : 1) * (wet ? 0.62 : 1) * (P.squeeze ? 0.55 * st.squeezeMul : 1) * (P.carry ? 1 - P.carry.mass : 1) * (P.gmul > 1.2 ? 0.85 : 1) * (P.slowT > 0 ? 0.6 : 1) * (carryingWheel() ? 0.78 : 1) * (puOn('quick') ? TUNE.powerups.quickSpd : 1);
   if (!isRunMode()) P.rollCd -= dt;
   if (P.roll > 0) {
+    const left = P.roll;
     P.roll -= dt;
     if (isRunMode()) {
+      const used = P.roll > 0 ? dt : left;
       const rs = dodgeTune().speed;
-      P.vx = P.rdx * rs;
-      P.vz = P.rdz * rs;
+      const k = dt > 0 ? used / dt : 0;
+      P.vx = P.rdx * rs * k;
+      P.vz = P.rdz * rs * k;
+      if (P.roll <= 0) P._dodgeEnded = true;
     } else {
       const rs = st.speed * TUNE.player.rollSpeed;
       P.vx = P.rdx * rs;
@@ -120,6 +124,7 @@ export function stepPlayer(dt) {
   P.x += P.vx * dt;
   P.y += P.vy * dt;
   P.z += P.vz * dt;
+  if (P._dodgeEnded) { P.vx = 0; P.vz = 0; P._dodgeEnded = false; }
   const g = collideBody(P, py, P.squeeze ? 0.2 : 0.3, P.squeeze ? 0.45 : 0.9, true), was = P.onGround;
   P.onGround = !!g;
   if (P.hw && L) { P.wallT = 0.12; P.wallType = P.wt; P.wallTop = P.wtop; P.wallNX = P.wnx; P.wallNZ = P.wnz; }
@@ -200,7 +205,7 @@ export function primary(dt) {
 }
 
 export function startRoll() {
-  if (isRunMode()) { noteInput('dodge'); tryStartDodge(); return; }
+  if (isRunMode()) { bufferInput('dodge'); tryStartDodge(); return; }
   if (P.roll > 0 || P.rollCd > 0 || P.squeeze || P.chewing) return;
   if (P.carry) dropCarry();
   const { fx: fx0, fz, rx, rz } = camBasis(), [ix, iz] = moveInput();

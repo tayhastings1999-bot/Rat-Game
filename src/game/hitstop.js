@@ -1,13 +1,13 @@
-// Kill hit-stop is a render-only freeze: the sim keeps full dt, visuals hold.
-// Non-kill hit-stop (heavy hits, the rat getting hurt) still slows sim time.
+// All hit-stop is a render-only freeze: the sim keeps full dt, visuals hold.
+// Perfect-dodge slow-mo is the only effect that still slows sim time.
 import { TUNE } from '../tuning.js';
 
 /**
- * Start a render-only kill freeze of `dur` seconds (capped). A new kill during
- * an active freeze or its short cooldown cannot extend it past the original
- * length, so kill streaks never chain the freeze.
+ * Start a render-only hit-stop freeze of `dur` seconds (capped). A new freeze
+ * during an active freeze or its short cooldown (TUNE.feel.hitStopKillCd)
+ * cannot start or extend past the original length, so hits never chain.
  */
-export function applyKillHitStop(g, dur, F = TUNE.feel) {
+export function applyHitStop(g, dur, F = TUNE.feel) {
   const want = Math.min(F.hitStopCap, Math.max(0, dur));
   if (want <= 0) return;
   if ((g.killStopCd || 0) > 0) return;
@@ -20,7 +20,10 @@ export function applyKillHitStop(g, dur, F = TUNE.feel) {
   g.killStopCd = F.hitStopKillCd;
 }
 
-/** Tick the kill freeze on real time. The streak cooldown starts after the freeze ends, so a mid-freeze kill cannot refresh it. */
+/** Back-compat alias: every hit-stop path uses the same render-only freeze. */
+export const applyKillHitStop = applyHitStop;
+
+/** Tick the freeze on real time. The streak cooldown starts after the freeze ends, so a mid-freeze hit cannot refresh it. */
 export function tickKillHitStop(g, dt) {
   if (g.killStop > 0) g.killStop = Math.max(0, g.killStop - dt);
   else {
@@ -29,19 +32,19 @@ export function tickKillHitStop(g, dt) {
   }
 }
 
-/** Sim step length. Non-kill hit-stop and perfect-dodge slow-mo only; kill freeze is not applied here. */
+/** Sim step length. Only perfect-dodge slow-mo scales dt; hit-stop never does. */
 export function simDt(g, dt) {
-  if (g.hitStop > 0) { g.hitStop -= dt; return dt * 0.06; }
+  if (g.hitStop > 0) g.hitStop = 0; // stale field; freezes live on killStop
   if (g.slowMo > 0) { g.slowMo -= dt; return dt * 0.3; }
   return dt;
 }
 
-/** Visual step length: 0 while a kill freeze is holding frames, particles, gibs and the camera. */
+/** Visual step length: 0 while a hit-stop freeze is holding frames, particles, gibs and the camera. */
 export function feelDt(g, dt) {
   return g.killStop > 0 ? 0 : dt;
 }
 
-/** Visual clock used for sprite frames; pauses for the kill freeze. */
+/** Visual clock used for sprite frames; pauses for the hit-stop freeze. */
 export function feelNow(g) {
   return g.feelTime || 0;
 }

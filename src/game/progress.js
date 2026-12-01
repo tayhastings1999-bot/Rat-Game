@@ -1,5 +1,6 @@
 // Leveling: XP comes straight from kills; level-ups apply at once with a short
 // banner and a shockwave, no pause. (Phase 3 adds per-class stat growth.)
+import { applyHitStop } from './hitstop.js';
 import { rand } from '../core/util.js';
 import { G, P, run, st } from '../core/state.js';
 import { boom, fx } from '../fx/fx.js';
@@ -33,7 +34,7 @@ export function levelBurst() {
   for (const e of near(P.x, P.y, P.z, R)) hit(e, 6, Math.atan2(e.x - P.x, e.z - P.z), 11, 'level', true);
   fx('ring', P.x, P.y, P.z, R, 0x6ad0ff, 0.4);
   boom(P.x, P.y + 0.6, P.z, 2.6, 0x9ad8ff);
-  G.hitStop = Math.max(G.hitStop, 0.06);
+  applyHitStop(G, 0.06);
   G.flashGold = 0.4;
 }
 

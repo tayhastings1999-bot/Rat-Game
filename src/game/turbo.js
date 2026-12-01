@@ -3,6 +3,7 @@
 // version of your special or signature: one segment, no cooldown, double
 // damage and a wider radius for a moment. Tap X on its own for your class
 // turbo blast, which spends every full segment and grows with how many.
+import { applyHitStop } from './hitstop.js';
 import * as THREE from 'three';
 import { rand, TAU } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
@@ -211,6 +212,6 @@ export function turboBlast() {
   B.use(m, n);
   dnum(P.x, P.y + 2, P.z, `${B.name.toUpperCase()} ×${n}`, 'crit');
   sfx('boss');
-  G.hitStop = Math.max(G.hitStop, 0.06);
+  applyHitStop(G, 0.06);
   run.blasts = (run.blasts || 0) + 1;
 }

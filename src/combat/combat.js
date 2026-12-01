@@ -20,7 +20,7 @@ import { guardMul, maybeFlee, packRage } from '../entities/roles.js';
 import { addXP, dropLoot } from '../game/progress.js';
 import { onBossHit } from '../entities/brain.js';
 import { tryPerfectDodge, perfectCrit } from '../game/feel.js';
-import { applyKillHitStop } from '../game/hitstop.js';
+import { applyHitStop } from '../game/hitstop.js';
 import { bloodCount } from '../fx/gore.js';
 import { feelEvent } from '../fx/feelEvents.js';
 import { bountyKill } from '../game/events.js';
@@ -118,7 +118,7 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (src !== 'swarm' && src !== 'dot') streakHit(1);
   if (src !== 'turbo') turboGain(d);
   sfx('hit');
-  if (crit || d >= F.hitStopDmg) G.hitStop = Math.max(G.hitStop, Math.min(F.hitStopCap, F.hitStopHit));
+  if (crit || d >= F.hitStopDmg) applyHitStop(G, F.hitStopHit);
   run.dmgBy[src] = (run.dmgBy[src] || 0) + d;
   run.dmg += d;
   if (kb && ang != null && !e.heavy) { e.kx += Math.sin(ang) * kb; e.kz += Math.cos(ang) * kb; }
@@ -181,7 +181,7 @@ export function hurtP(d, from, raw) {
     if (from.corrupt === 'leech' && !from.dead) { from.hp = Math.min(from.maxHp, from.hp + from.maxHp * 0.12); puff(from.x, from.y + from.h * 0.6, from.z, 0xd02040, 6, 2); }
   }
   blood(P.x, P.y + 0.5, P.z, 0xa01010, null, raw ? 2 : 6);
-  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); G.hitStop = Math.max(G.hitStop, Math.min(TUNE.feel.hitStopCap, TUNE.feel.hitStopHurt)); streakBreak(); }
+  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); applyHitStop(G, TUNE.feel.hitStopHurt); streakBreak(); }
   onLowHp();
   lowHealth();
   if (run.hp <= 0) die();
@@ -202,9 +202,8 @@ export function kill(e) {
   const big = e.boss || e.pred;
   const bigKill = !!(e.boss || e.pred || e.elite || e.type === 'brute' || e.type === 'nest');
   const stop = e.boss ? F.hitStopBoss : bigKill ? F.hitStopBig : F.hitStopKill;
-  // Ordinary kills: render-only freeze. Elite / pred / brute / nest / boss kills still slow the sim.
-  if (bigKill) G.hitStop = Math.max(G.hitStop, Math.min(F.hitStopCap, stop));
-  else applyKillHitStop(G, stop);
+  // Every kill: render-only freeze, sharing the hitStopKillCd cooldown.
+  applyHitStop(G, stop);
   G.shake = Math.max(G.shake, e.boss ? F.bossShake : big ? F.bigKillShake : F.killShake);
   blood(e.x, e.y + e.h * 0.5, e.z, e.blood, null, big ? GR.killBloodBig : GR.killBlood, e.boss ? GR.killBloodBossSp : GR.killBloodSp);
   puff(e.x, e.y + e.h / 2, e.z, e.col, e.boss ? GR.bossPuff : GR.killPuff, 3.5);

@@ -7,7 +7,7 @@
 // one is present under /sprites; otherwise the idle / roll / attack placeholder is used.
 import * as THREE from 'three';
 import { TUNE } from '../tuning.js';
-import { loadAtlas, getAtlas, has, dirOf, frameKey, loadOptionalClips } from './atlas.js';
+import { loadAtlas, getAtlas, has, dirOf, frameKey, loadOptionalClips, blockedClipNames } from './atlas.js';
 import { SpriteBatch, frameAt } from './sprites.js';
 
 const GROUP = 'heroes', PREFIX = 'hero'; // atlas_heroes.json, frames hero_<id>_<action>_<dir>_<nn>
@@ -22,7 +22,7 @@ const MIRROR_OK = new Set(['dodge', 'gnawIn', 'gnawLoop', 'gorgeOut', 'roll', 'a
 export const spritesOn = () => TUNE.sprite.mode === 'mixed' || TUNE.sprite.mode === 'sprite';
 
 /** True when the loaded heroes atlas has a named action clip for this class (e.g. 'gnawIn', 'dodge'). */
-export const heroHasClip = (cls, action) => has(`${cls}_${action}`, GROUP);
+export const heroHasClip = (cls, action) => !blockedClipNames().has(action) && has(`${cls}_${action}`, GROUP);
 
 /** Boot-time preload. Resolves true when the atlas loaded; a missing file just means mesh fallback. */
 export async function preloadHeroes(scene) {
@@ -47,12 +47,13 @@ export function beginHeroes() { slot = 0; if (batch) batch.clear(); }
 
 function resolveAction(at, cls, wanted) {
   let action = wanted;
-  const seen = new Set();
-  while (action && !at.actions[`${cls}_${action}`] && !seen.has(action)) {
+  const seen = new Set(), blocked = blockedClipNames();
+  const missing = a => blocked.has(a) || !at.actions[`${cls}_${a}`];
+  while (action && missing(action) && !seen.has(action)) {
     seen.add(action);
     action = CLIP_FALLBACK[action] || 'idle';
   }
-  if (!at.actions[`${cls}_${action}`]) action = 'idle';
+  if (!action || missing(action)) action = 'idle';
   return action;
 }
 

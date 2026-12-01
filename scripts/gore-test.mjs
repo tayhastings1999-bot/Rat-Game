@@ -75,7 +75,7 @@ TUNE.gore.force = null;
 
 // ---------- kill hit-stop (render-only) and low-HP vignette ----------
 {
-  const { applyKillHitStop, tickKillHitStop, simDt, feelDt, feelNow, lowHpVignette } = await import('../src/game/hitstop.js');
+  const { applyKillHitStop, applyHitStop, tickKillHitStop, simDt, feelDt, feelNow, lowHpVignette } = await import('../src/game/hitstop.js');
   const F = TUNE.feel;
   const fresh = () => ({ hitStop: 0, slowMo: 0, killStop: 0, killStopMax: 0, killStopCd: 0, feelTime: 0 });
 
@@ -86,8 +86,12 @@ TUNE.gore.force = null;
   ok('feelDt is 0 during the kill freeze', feelDt(g, 1 / 30) === 0);
 
   const g2 = fresh();
-  g2.hitStop = F.hitStopHurt;
-  ok('non-kill hit-stop still slows the sim', Math.abs(simDt(g2, 1 / 30) - (1 / 30) * 0.06) < 1e-12);
+  applyHitStop(g2, F.hitStopHurt);
+  ok('hurt hit-stop is render-only', g2.killStop === F.hitStopHurt && simDt(g2, 1 / 30) === 1 / 30 && feelDt(g2, 1 / 30) === 0);
+  const g2b = fresh();
+  g2b.hitStop = F.hitStopHurt;
+  ok('stale G.hitStop does not slow the sim', simDt(g2b, 1 / 30) === 1 / 30);
+  ok('applyHitStop and applyKillHitStop are the same freeze', applyHitStop === applyKillHitStop);
 
   const g3 = fresh();
   applyKillHitStop(g3, F.hitStopBig);

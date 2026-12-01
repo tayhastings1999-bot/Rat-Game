@@ -3,7 +3,9 @@
 // Usage: npm run build && node scripts/run-mode-test.mjs
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { MUTATIONS } from '../src/data/mutations.js';
 import { TUNE } from '../src/tuning.js';
 
@@ -21,7 +23,70 @@ ok('TUNE.runMode dodge / gnaw / buffer match the feel pass',
 ok('TUNE.runMode telegraph floors are 0.4 / 0.5 / 0.8',
   TUNE.runMode.tel.light === 0.4 && TUNE.runMode.tel.heavy === 0.5 && TUNE.runMode.tel.boss === 0.8);
 
-const { normalizeAtlasJson } = await import('../src/render/atlas.js');
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const { normalizeAtlasJson, OPTIONAL_CLIP_ATLASES, stripBlockedClips } = await import('../src/render/atlas.js');
+const { applyHitStop, applyKillHitStop, simDt, feelDt } = await import('../src/game/hitstop.js');
+
+ok('TUNE.runMode.blockedClips defaults to gnawLoop',
+  Array.isArray(TUNE.runMode.blockedClips) && TUNE.runMode.blockedClips.includes('gnawLoop') && TUNE.runMode.perfectSlowMo === 0.3);
+
+const HERO_CLIPS = [
+  ['sewer_rat', 'tank'],
+  ['slinger', 'slinger'],
+  ['sneak', 'sneak'],
+  ['warlock', 'warlock'],
+];
+const neededPaths = HERO_CLIPS.flatMap(([folder, id]) => [
+  `action_v1/${folder}/gnaw/s/atlas_${id}_gnaw_s.json`,
+  `action_v1/${folder}/dodge/s/atlas_${id}_dodge_s.json`,
+]);
+ok('OPTIONAL_CLIP_ATLASES lists gnaw and dodge for all four heroes',
+  neededPaths.every(rel => OPTIONAL_CLIP_ATLASES.includes(rel)));
+
+for (const [folder, id] of HERO_CLIPS) {
+  for (const clip of ['gnaw', 'dodge']) {
+    const rel = `sprites/action_v1/${folder}/${clip}/s/atlas_${id}_${clip}_s.json`;
+    const pub = join(ROOT, '..', 'public', rel);
+    const built = join(ROOT, '..', 'dist', rel);
+    ok(`shipping atlas exists: ${rel}`, existsSync(pub) && (!existsSync(join(ROOT, '..', 'dist', 'index.html')) || existsSync(built)));
+  }
+}
+
+// Short-key action_v1 JSON (meta.hero + actions.gnawIn) maps per hero, not hard-coded to tank.
+const shortJ = normalizeAtlasJson({
+  meta: { hero: 'slinger', facing: 's', canvas: [128, 160] },
+  frames: {},
+  actions: {
+    gnawIn: { clip: 'gnawIn', frames: ['a', 'b', 'c'], loop: false, ms: [60, 60, 60] },
+    gnawLoop: { clip: 'gnawLoop', frames: ['a', 'b', 'c', 'd'], loop: true, ms: [60, 60, 80, 150] },
+    gorgeOut: { clip: 'gorgeOut', frames: ['a', 'b'], loop: false, ms: [70, 70] },
+  },
+});
+ok('atlas normalize maps short action_v1 keys onto slinger_* (not tank)',
+  !!shortJ.actions.slinger_gnawIn && !!shortJ.actions.slinger_gorgeOut && !!shortJ.actions.slinger_gnawLoop
+  && !shortJ.actions.tank_gnawIn && shortJ.actions.slinger_gnawIn.loop === false && shortJ.actions.slinger_gnawIn.dirs?.includes('s'));
+
+const blocked = stripBlockedClips(structuredClone(shortJ), ['gnawLoop']);
+ok('blockedClips skips gnawLoop even when the atlas is present',
+  !blocked.actions.slinger_gnawLoop && !!blocked.actions.slinger_gnawIn && !!blocked.actions.slinger_gorgeOut);
+
+for (const [folder, id] of HERO_CLIPS) {
+  const gnawPath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/gnaw/s/atlas_${id}_gnaw_s.json`);
+  const dodgePath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/dodge/s/atlas_${id}_dodge_s.json`);
+  const gnaw = stripBlockedClips(normalizeAtlasJson(JSON.parse(readFileSync(gnawPath, 'utf8'))));
+  const dodge = stripBlockedClips(normalizeAtlasJson(JSON.parse(readFileSync(dodgePath, 'utf8'))));
+  ok(`${id} shipped gnaw atlas maps gnawIn / gorgeOut and strips gnawLoop`,
+    !!gnaw.actions[`${id}_gnawIn`] && !!gnaw.actions[`${id}_gorgeOut`] && !gnaw.actions[`${id}_gnawLoop`]);
+  ok(`${id} shipped dodge atlas maps dodge`,
+    !!dodge.actions[`${id}_dodge`] && dodge.actions[`${id}_dodge`].frames === 5);
+}
+
+const gStop = { hitStop: 0, slowMo: 0, killStop: 0, killStopMax: 0, killStopCd: 0, feelTime: 0 };
+applyHitStop(gStop, TUNE.feel.hitStopHurt);
+ok('hit-stop is render-only: simDt stays full', simDt(gStop, 1 / 30) === 1 / 30 && feelDt(gStop, 1 / 30) === 0 && gStop.killStop > 0);
+ok('applyHitStop is the shared freeze', applyHitStop === applyKillHitStop);
+
 const clipJ = normalizeAtlasJson({
   meta: { size: { w: 128, h: 160 } },
   frames: {},
@@ -143,6 +208,179 @@ await check('QA hooks report invincibility, latency, and an event log', async ()
   if (!('start' in snap.inv) || !('end' in snap.inv)) throw new Error('invState missing timestamps');
   if (!('move' in snap.lat) || !('attack' in snap.lat) || !('dodge' in snap.lat) || !('gnaw' in snap.lat)) throw new Error('inputLatency ' + JSON.stringify(snap.lat));
   if (!snap.win.dodge || !snap.win.gnaw || !Array.isArray(snap.ev)) throw new Error('windows/events ' + JSON.stringify({ win: snap.win, ev: snap.ev.length }));
+});
+
+await check('dodge travels 3.0 u and cooldown is 0.35 s; mid-dodge press is buffered', async () => {
+  const started = await S(() => {
+    const { P, G } = __scurry;
+    G.state = 'play'; G.god = true; G.qaHold = false;
+    P.facing = 0; P.x = 8; P.z = 8; P.y = 0.2; P.vx = P.vz = 0;
+    P.roll = 0; P.rollCd = 0; P.rollCharges = __scurry.run.dodgeMax || 1; P.flinch = 0;
+    __scurry.setDodgeDirHook(() => ({ x: 0, z: 1 }));
+    __scurry._x0 = P.x; __scurry._z0 = P.z; __scurry._t0 = __scurry.run.time;
+    return __scurry.tryStartDodge();
+  });
+  if (!started) throw new Error('tryStartDodge failed to start');
+  // Press during the last 0.12 s of the 0.35 s cooldown (still mid-dodge).
+  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.26, null, { timeout: T(8000) });
+  await S(() => { __scurry.bufferInput('dodge'); __scurry.tryStartDodge(); });
+  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.32, null, { timeout: T(8000) });
+  const mid = await S(() => {
+    const { P } = __scurry;
+    return { dist: Math.hypot(P.x - __scurry._x0, P.z - __scurry._z0), roll: P.roll, t: __scurry.run.time - __scurry._t0 };
+  });
+  if (Math.abs(mid.dist - 3) > 0.08) throw new Error('dodge distance ' + mid.dist + ' (want 3.0) t=' + mid.t);
+  // Buffered press fires as soon as the 0.35 s cooldown allows.
+  await page.waitForFunction(() => __scurry.P.roll > 0 && __scurry.P.dodgeT0 > __scurry._t0 + 0.3, null, { timeout: T(8000) });
+  const again = await S(() => ({ t: __scurry.run.time - __scurry._t0, t0: __scurry.P.dodgeT0 - __scurry._t0 }));
+  if (again.t0 < 0.345 || again.t0 > 0.39) throw new Error('buffered second dodge started at ' + again.t0 + ' (want ~0.35)');
+});
+
+await check('J on pause or mutation pick does not buffer an attack', async () => {
+  await S(() => { __scurry.clearAllBuffers(); __scurry.G.attack = false; });
+  await S(() => { __scurry.pause(true); });
+  await page.keyboard.down('KeyJ');
+  await page.keyboard.up('KeyJ');
+  const paused = await S(() => ({ attack: __scurry.G.attack, buf: __scurry.attackBuffered(), state: __scurry.G.state }));
+  if (paused.attack || paused.buf) throw new Error('J during pause was recorded ' + JSON.stringify(paused));
+  await S(() => { __scurry.resume ? __scurry.resume() : (__scurry.G.state = 'play'); __scurry.G.attack = false; __scurry.clearAllBuffers(); });
+  // Mutation pick
+  await S(() => { __scurry.skipToPick(); });
+  await page.waitForFunction(() => __scurry.G.state === 'mutate', null, { timeout: T(8000) });
+  await page.keyboard.down('KeyJ');
+  await page.keyboard.up('KeyJ');
+  const mut = await S(() => ({ attack: __scurry.G.attack, buf: __scurry.attackBuffered(), state: __scurry.G.state }));
+  if (mut.attack || mut.buf) throw new Error('J during mutation pick was recorded ' + JSON.stringify(mut));
+});
+
+await check('R38 markers: slam 3.9 u, charge path, pounce lasts through landing; no legacy rings', async () => {
+  // Back to play if we left on the pick screen.
+  await S(() => {
+    if (__scurry.G.state !== 'play') { __scurry.pickMutation?.(0); }
+  });
+  await page.waitForFunction(() => __scurry.G.state === 'play', null, { timeout: T(8000) });
+  await S(() => {
+    const { P } = __scurry;
+    for (const e of __scurry.W.enemies.slice()) { if (!e.dead) __scurry.kill(e); }
+    const b = __scurry.spawnEnemy('brute', P.x + 2, P.z + 2);
+    if (!b) throw new Error('spawn brute failed');
+    __scurry.warn(b.x, b.z, 3.9, 0.75, 10, { y: b.y, kb: 1 });
+    __scurry._slam = { x: b.x, z: b.z };
+    __scurry.chargeStart(b, 0.65, 17, 0.85);
+    const m = __scurry.spawnEnemy('mawling', P.x - 2, P.z - 2);
+    __scurry.pounceAt(m, 0.4, 0.42, 1.8, 10, 1.4);
+  });
+  const snap = await S(() => {
+    const marks = __scurry.activeMarkers();
+    const Tel = __scurry.TUNE.runMode.tel;
+    const slam = marks.filter(m => (m.kind === 'markerRing' || m.kind === 'markerFill') && Math.abs((m.R || 0) - 3.9) < 0.01);
+    const path = marks.filter(m => m.kind === 'markerPathRing' || m.kind === 'markerPathFill');
+    const pounce = marks.filter(m => (m.kind === 'markerRing' || m.kind === 'markerFill') && Math.abs((m.R || 0) - 1.4) < 0.01);
+    const OLD = new Set([0xff2a1a, 0xb050ff, 0xffc020, 0xffb020, 0xffd040]);
+    const legacy = marks.filter(m => m.kind === 'warn' || (m.kind === 'ring' && OLD.has(m.col & 0xffffff)));
+    const badCol = marks.filter(m => !m.legacy && m.col !== Tel.edge && m.col !== Tel.core);
+    return {
+      slamR: slam[0]?.R, slamN: slam.length,
+      pathLen: path[0]?.length, pathN: path.length,
+      pounceMax: pounce[0]?.max, pounceN: pounce.length,
+      legacy: legacy.map(m => m.kind),
+      badCol: badCol.map(m => m.col),
+    };
+  });
+  if (snap.slamN < 1 || snap.slamR !== 3.9) throw new Error('slam marker ' + JSON.stringify(snap));
+  if (snap.pathN < 1 || Math.abs(snap.pathLen - 17 * 0.85) > 0.05) throw new Error('charge path ' + JSON.stringify(snap));
+  if (snap.pounceN < 1 || snap.pounceMax < 0.4 + 0.42 - 1e-6) throw new Error('pounce duration ' + JSON.stringify(snap));
+  if (snap.legacy.length) throw new Error('legacy telegraphs in run mode: ' + JSON.stringify(snap.legacy));
+  if (snap.badCol.length) throw new Error('non-R38 marker colours ' + snap.badCol.join(','));
+});
+
+await check('hit-stop does not slow sim time; perfect slow-mo caps at 0.3 s, does not chain, and logs events', async () => {
+  const t0 = await S(() => {
+    const g = __scurry.G;
+    g.state = 'play'; g.qaHold = false; g.god = true;
+    g.killStop = 0; g.killStopCd = 0; g.slowMo = 0; g._slowMoLogged = false;
+    __scurry.applyHitStop(g, 0.2);
+    return __scurry.run.time;
+  });
+  await page.waitForFunction(([t0]) => __scurry.run.time >= t0 + 0.12, [t0], { timeout: T(8000) });
+  const after = await S(() => ({ t: __scurry.run.time, killStop: __scurry.G.killStop, slow: __scurry.G.slowMo }));
+  if (after.t - t0 < 0.10) throw new Error('sim lagged during hit-stop: ' + (after.t - t0));
+  // Perfect-dodge slow-mo: start a dodge, hurt during the window.
+  await S(() => {
+    const { P, G } = __scurry;
+    G.god = true; G.slowMo = 0; G._slowMoLogged = false; P.perfectSlowDodge = null;
+    P.flinch = 0; P.roll = 0; P.rollCd = 0; P.rollCharges = 1; P.inv = 0;
+    __scurry.tryStartDodge();
+  });
+  await S(() => {
+    // i-frames start at 0.04; hurtP with inv triggers tryPerfectDodge.
+    const { P } = __scurry;
+    P.inv = 1;
+    P.dodgeT0 = (__scurry.run.time) - 0.05;
+    P.roll = 0.25;
+    __scurry.G.god = false;
+    __scurry.hurtP(4, null, true); // raw? raw skips inv. Need non-raw and inv > 0
+  });
+  // The previous call used raw=true which skips the inv / perfect path. Do it properly.
+  await S(() => {
+    const { P, G } = __scurry;
+    G.god = false;
+    P.inv = 1;
+    P.roll = 0.25;
+    P.dodgeT0 = __scurry.run.time - 0.05;
+    P.perfectSlowDodge = null;
+    G.slowMo = 0;
+    __scurry.hurtP(4, null);
+  });
+  const mo = await S(() => ({
+    slow: __scurry.G.slowMo,
+    ev: __scurry.events().filter(e => e.type === 'slowmo-start' || e.type === 'slowmo-end').map(e => e.type),
+    evN: __scurry.events().length,
+  }));
+  if (!(mo.slow > 0) || mo.slow > 0.3 + 1e-9) throw new Error('slow-mo ' + mo.slow + ' ev=' + mo.ev.join(','));
+  if (!mo.ev.includes('slowmo-start')) throw new Error('missing slowmo-start ' + JSON.stringify(mo));
+  // Chaining: a second perfect during the same slow-mo must not extend it.
+  const left = mo.slow;
+  await S(() => {
+    const { P } = __scurry;
+    P.inv = 1; P.roll = 0.2; P.dodgeT0 = __scurry.run.time - 0.05;
+    // New dodge id would be blocked by perfectSlowDodge if same t0; use same t0 to hit once-per-dodge,
+    // and also try with slowMo already on.
+    __scurry.hurtP(4, null);
+  });
+  const mo2 = await S(() => __scurry.G.slowMo);
+  if (mo2 > left + 1e-6) throw new Error('slow-mo chained ' + left + ' -> ' + mo2);
+  await page.waitForFunction(() => !(__scurry.G.slowMo > 0), null, { timeout: T(8000) });
+  const ended = await S(() => __scurry.events().some(e => e.type === 'slowmo-end'));
+  if (!ended) throw new Error('missing slowmo-end in events');
+});
+
+await check('all four heroes load dodge / gnawIn / gorgeOut and fall back on blocked gnawLoop', async () => {
+  await page.goto('http://localhost:5192/?mode=run&debug&sprites=1', { waitUntil: 'domcontentloaded', timeout: T(30000) });
+  await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
+  const clips = await page.waitForFunction(() => {
+    const s = window.__scurry;
+    if (!s || typeof s.hasClip !== 'function') return false;
+    const ids = ['tank', 'slinger', 'sneak', 'warlock'];
+    const out = {};
+    let ready = 0;
+    for (const id of ids) {
+      out[id] = {
+        dodge: s.hasClip('dodge', id),
+        gnawIn: s.hasClip('gnawIn', id),
+        gorgeOut: s.hasClip('gorgeOut', id),
+        gnawLoop: s.hasClip('gnawLoop', id),
+      };
+      if (out[id].dodge && out[id].gnawIn && out[id].gorgeOut && !out[id].gnawLoop) ready++;
+    }
+    return ready === 4 ? out : false;
+  }, null, { timeout: T(20000) });
+  const out = await clips.jsonValue();
+  for (const id of ['tank', 'slinger', 'sneak', 'warlock']) {
+    const c = out[id];
+    if (!c.dodge || !c.gnawIn || !c.gorgeOut) throw new Error(id + ' missing passed clips ' + JSON.stringify(c));
+    if (c.gnawLoop) throw new Error(id + ' gnawLoop should stay on the placeholder ' + JSON.stringify(c));
+  }
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
