@@ -43,12 +43,13 @@ Cancels: dodge, an attack input, taking a hit (short 0.18 s flinch), or releasin
 
 South action atlases ship under `public/sprites/action_v1/<hero>/{gnaw,dodge}/s/`
 for all four heroes (Sewer Rat / `tank`, Slinger, Sneak, Warlock). The loader
-stitches each hero's `gnawIn`, `gorgeOut` and `dodge` clips into the heroes
-atlas and uses each frame's `ms` and `mouth` point.
+stitches each hero's `gnawIn`, `gnawLoop`, `gorgeOut` and `dodge` clips into the
+heroes atlas and uses each frame's `ms` and `mouth` point. East facings are not
+shipped.
 
-`TUNE.runMode.blockedClips` (default `['gnawLoop']`) is honoured even when the
-file is present: a blocked clip is skipped and the existing idle / roll / attack
-placeholder (`CLIP_FALLBACK`) plays instead. East facings are not shipped.
+`TUNE.runMode.blockedClips` (default `[]`) is honoured even when the atlas is
+present: a named clip in that list is skipped and the existing idle / roll /
+attack placeholder (`CLIP_FALLBACK`) plays instead.
 
 ## Floor markers (R38)
 

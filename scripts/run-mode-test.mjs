@@ -28,8 +28,8 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 const { normalizeAtlasJson, OPTIONAL_CLIP_ATLASES, stripBlockedClips } = await import('../src/render/atlas.js');
 const { applyHitStop, applyKillHitStop, simDt, feelDt } = await import('../src/game/hitstop.js');
 
-ok('TUNE.runMode.blockedClips defaults to gnawLoop',
-  Array.isArray(TUNE.runMode.blockedClips) && TUNE.runMode.blockedClips.includes('gnawLoop') && TUNE.runMode.perfectSlowMo === 0.3);
+ok('TUNE.runMode.blockedClips defaults to empty and perfectSlowMo is 0.3',
+  Array.isArray(TUNE.runMode.blockedClips) && TUNE.runMode.blockedClips.length === 0 && TUNE.runMode.perfectSlowMo === 0.3);
 
 const HERO_CLIPS = [
   ['sewer_rat', 'tank'],
@@ -68,16 +68,16 @@ ok('atlas normalize maps short action_v1 keys onto slinger_* (not tank)',
   && !shortJ.actions.tank_gnawIn && shortJ.actions.slinger_gnawIn.loop === false && shortJ.actions.slinger_gnawIn.dirs?.includes('s'));
 
 const blocked = stripBlockedClips(structuredClone(shortJ), ['gnawLoop']);
-ok('blockedClips skips gnawLoop even when the atlas is present',
+ok('blockedClips with an explicit [\'gnawLoop\'] list skips that clip even when the atlas is present',
   !blocked.actions.slinger_gnawLoop && !!blocked.actions.slinger_gnawIn && !!blocked.actions.slinger_gorgeOut);
 
 for (const [folder, id] of HERO_CLIPS) {
   const gnawPath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/gnaw/s/atlas_${id}_gnaw_s.json`);
   const dodgePath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/dodge/s/atlas_${id}_dodge_s.json`);
-  const gnaw = stripBlockedClips(normalizeAtlasJson(JSON.parse(readFileSync(gnawPath, 'utf8'))));
-  const dodge = stripBlockedClips(normalizeAtlasJson(JSON.parse(readFileSync(dodgePath, 'utf8'))));
-  ok(`${id} shipped gnaw atlas maps gnawIn / gorgeOut and strips gnawLoop`,
-    !!gnaw.actions[`${id}_gnawIn`] && !!gnaw.actions[`${id}_gorgeOut`] && !gnaw.actions[`${id}_gnawLoop`]);
+  const gnaw = normalizeAtlasJson(JSON.parse(readFileSync(gnawPath, 'utf8')));
+  const dodge = normalizeAtlasJson(JSON.parse(readFileSync(dodgePath, 'utf8')));
+  ok(`${id} shipped gnaw atlas maps gnawIn / gnawLoop / gorgeOut`,
+    !!gnaw.actions[`${id}_gnawIn`] && !!gnaw.actions[`${id}_gnawLoop`] && !!gnaw.actions[`${id}_gorgeOut`]);
   ok(`${id} shipped dodge atlas maps dodge`,
     !!dodge.actions[`${id}_dodge`] && dodge.actions[`${id}_dodge`].frames === 5);
 }
@@ -355,7 +355,7 @@ await check('hit-stop does not slow sim time; perfect slow-mo caps at 0.3 s, doe
   if (!ended) throw new Error('missing slowmo-end in events');
 });
 
-await check('all four heroes load dodge / gnawIn / gorgeOut and fall back on blocked gnawLoop', async () => {
+await check('all four heroes load dodge, gnawIn, gnawLoop and gorgeOut', async () => {
   await page.goto('http://localhost:5192/?mode=run&debug&sprites=1', { waitUntil: 'domcontentloaded', timeout: T(30000) });
   await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
   const clips = await page.waitForFunction(() => {
@@ -368,18 +368,17 @@ await check('all four heroes load dodge / gnawIn / gorgeOut and fall back on blo
       out[id] = {
         dodge: s.hasClip('dodge', id),
         gnawIn: s.hasClip('gnawIn', id),
-        gorgeOut: s.hasClip('gorgeOut', id),
         gnawLoop: s.hasClip('gnawLoop', id),
+        gorgeOut: s.hasClip('gorgeOut', id),
       };
-      if (out[id].dodge && out[id].gnawIn && out[id].gorgeOut && !out[id].gnawLoop) ready++;
+      if (out[id].dodge && out[id].gnawIn && out[id].gnawLoop && out[id].gorgeOut) ready++;
     }
     return ready === 4 ? out : false;
   }, null, { timeout: T(20000) });
   const out = await clips.jsonValue();
   for (const id of ['tank', 'slinger', 'sneak', 'warlock']) {
     const c = out[id];
-    if (!c.dodge || !c.gnawIn || !c.gorgeOut) throw new Error(id + ' missing passed clips ' + JSON.stringify(c));
-    if (c.gnawLoop) throw new Error(id + ' gnawLoop should stay on the placeholder ' + JSON.stringify(c));
+    if (!c.dodge || !c.gnawIn || !c.gnawLoop || !c.gorgeOut) throw new Error(id + ' missing passed clips ' + JSON.stringify(c));
   }
 });
 

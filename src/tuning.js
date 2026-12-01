@@ -474,7 +474,7 @@ export const TUNE = {
       freezeT: 1.5,
     },
     corpse: '#EADBC0', // edible corpse pulse outline
-    blockedClips: ['gnawLoop'], // art-failed clips: loader skips them and CLIP_FALLBACK plays
+    blockedClips: [], // clip names the loader skips even when the atlas is present (CLIP_FALLBACK plays)
     perfectSlowMo: 0.3, // cap on perfect-dodge sim slow-mo; at most once per dodge cooldown
   },
 };
