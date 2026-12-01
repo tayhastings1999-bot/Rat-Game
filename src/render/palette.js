@@ -13,7 +13,8 @@ export const PAL = {
   green: 0x33e07a, // P4, heal food
   lime: 0xb6ff3b, // nests, poison, spawn telegraph
   purple: 0x7a3cff, // enemy eyes, magic, secrets
-  orange: 0xff7a1a, // enemy shots, traps, danger
+  orange: 0xff7a1a, // enemy shots, traps, danger (telegraph edge in run mode)
+  warmBrown: 0x8a5a3a, // enemy glow warm accents; far from telegraph #FF7A1A
   cyan: 0x3bf2ff, // keys, locks, exits
   chromeHi: 0xc9d4e8, // UI bevel top, metal
   chromeLo: 0x4a5470, // UI bevel bottom, panel body

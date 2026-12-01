@@ -3,6 +3,7 @@
 // version of your special or signature: one segment, no cooldown, double
 // damage and a wider radius for a moment. Tap X on its own for your class
 // turbo blast, which spends every full segment and grows with how many.
+import { applyHitStop } from './hitstop.js';
 import * as THREE from 'three';
 import { rand, TAU } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
@@ -103,6 +104,17 @@ export const turboAuraOpacity = () => auraMat.opacity;
 const col = () => new THREE.Color((CLASSES[run.cls] && CLASSES[run.cls].rc) || '#ffd040').getHex();
 /** Called every frame from sync.js once the rat is placed. */
 export function syncTurboFx(dt) {
+  if (run.mode === 'run') {
+    const on = (run.frenzyT || 0) > 0 && G.state === 'play';
+    const want = on ? 0.75 + 0.15 * Math.sin((G.time || 0) * 12) : 0;
+    auraMat.opacity += (want - auraMat.opacity) * Math.min(1, dt * 12);
+    auraMat.color.setHex(0xff3a20); // Frenzy rim tint, replacing turbo
+    aura.position.set(P.x, P.y + 0.6, P.z);
+    aura.scale.setScalar(2.6 + 0.3 * Math.sin((G.time || 0) * 16));
+    aura.visible = auraMat.opacity > 0.02;
+    if (dome) dome.visible = false;
+    return;
+  }
   const boosted = P.turboT > 0 && G.state !== 'menu', armed = !!G.turboHeld && G.state === 'play';
   const want = boosted ? 0.85 : armed ? 0.35 + 0.15 * Math.sin(G.time * 10) : 0;
   auraMat.opacity += (want - auraMat.opacity) * Math.min(1, dt * 12);
@@ -200,6 +212,6 @@ export function turboBlast() {
   B.use(m, n);
   dnum(P.x, P.y + 2, P.z, `${B.name.toUpperCase()} ×${n}`, 'crit');
   sfx('boss');
-  G.hitStop = Math.max(G.hitStop, 0.06);
+  applyHitStop(G, 0.06);
   run.blasts = (run.blasts || 0) + 1;
 }

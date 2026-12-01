@@ -8,7 +8,7 @@ import { M, gi, toW, floorY } from '../world/grid.js';
 import { genCity } from '../world/cityGen.js';
 import { genSewer } from '../world/sewerGen.js';
 import { carveDucts } from '../world/ducts.js';
-import { buildWorld, populate, addExit } from '../world/build.js';
+import { buildWorld, populate, addExit, resetLists } from '../world/build.js';
 import { curD, dName, isSewer, MODS, levelSeed } from '../data/world.js';
 import { PRIM } from '../combat/arsenal.js';
 import { CLASSES, SKINS, DEFAULT_CLASS, liveClass } from '../data/classes.js';
@@ -33,6 +33,8 @@ import { setupFinds } from './finds.js';
 import { showTally } from '../ui/tally.js';
 import { placeRune } from './runes.js';
 import { colony, colonyPlace } from './colony.js';
+import { isRunMode, wantRunMode, initSlice, setupSliceWorld, afterSliceWorld, sliceWantsBoss } from './runMode.js';
+import { spawnBoss } from '../entities/bosses.js';
 
 export function freshStats(k) {
   const C = CLASSES[k], melee = !!PRIM[C.prim].melee; // Gnash and Shiv
@@ -55,6 +57,28 @@ export function setupWorld(seed) {
   if (run.events) run.events.length = 0;
   G.darkness = 0;
   $('bossWrap').style.display = 'none';
+  if (isRunMode()) {
+    const info = setupSliceWorld();
+    run.mods = [];
+    zoneScaling();
+    buildWorld();
+    // Minimal populate: reset lists and place the rat; skip nests, secrets, finds, runes, roles.
+    resetLists();
+    W.rooms = info.rooms;
+    G.startRoom = info.startRoom;
+    unseedRng();
+    clearFx();
+    const s = info.startRoom;
+    P.x = toW(s.cx); P.z = toW(s.cy); P.y = floorY(P.x, P.z);
+    P.vx = P.vy = P.vz = 0;
+    P.safe = { x: P.x, z: P.z, y: P.y };
+    P.poisonT = 0; P.roll = 0; P.scent = false; P.scentE = st.scentMax; P.carry = null; P.bulwark = 0;
+    G.camPos.set(P.x, 12, P.z + 12);
+    G.flowT = 0;
+    afterSliceWorld();
+    if (sliceWantsBoss()) spawnBoss();
+    return info;
+  }
   const D = curD();
   const info = D.kind === 'city' ? genCity(seed, D) : genSewer(seed, D);
   info.ducts = carveDucts();
@@ -121,6 +145,7 @@ export function startRun(k, opt = {}) {
   k = liveClass(k); // locked, unknown or an old save, link or test naming a cut class gets its heir
   meta.cls = k; meta.coopCls = coop.setup.cls.map(liveClass); // remembered per burrow (save v3)
   const C = CLASSES[k];
+  const slice = opt.mode === 'run' || wantRunMode() || G.wantSlice;
   resetObj(run, {
     cls: k, tier: 0, level: 1, xp: 0, need: need(1), kills: 0, dmg: 0, scrap: 0, scrapSpent: 0, time: 0, dmgBy: {},
     specT: 0, primT: 0, lowWarned: false, hp: 0, nests: 0, mods: [], layer: 'surface', district: 0, sewerIdx: 0,
@@ -134,6 +159,7 @@ export function startRun(k, opt = {}) {
   G.turboArmT = 0;
   run.hp = st.maxHp;
   run.realm = 'city';
+  if (slice) initSlice();
   const R = realmLevels();
   if (cont) { Object.assign(run, cont.run); Object.assign(st, cont.st); }
   else if (opt.realm === 'sewer' && R.sewer.length) { const i = Math.min(opt.idx | 0, R.sewer.length - 1); Object.assign(run, { realm: 'sewer', layer: 'sewer', sewerIdx: i, tier: i + 1 }); }
@@ -152,11 +178,16 @@ export function startRun(k, opt = {}) {
   $('hud').style.display = 'block';
   $('clsName').textContent = C.name;
   $('portrait').src = FACE[k];
-  $('zoneName').textContent = dName();
+  if (!isRunMode()) $('zoneName').textContent = dName();
   coopStart(freshStats, shopGrowth);
   renderSlots();
   hud();
   G.last = performance.now();
+  if (isRunMode()) {
+    // Clean slice: no campaign cold-open pack, no chapter card, no nest objective.
+    checkpoint();
+    return;
+  }
   banner(dName(), storyGoal() || storyBeat());
   onRunStart();
   districtStart();
@@ -164,6 +195,20 @@ export function startRun(k, opt = {}) {
   checkpoint();
 }
 
+
+/** Reload the current slice room after a mutation pick or a skip-to-boss. */
+export function reloadSliceRoom() {
+  if (!isRunMode()) return;
+  run.bossDone = false;
+  run.lvlBoss = false;
+  run.seed = 'slice-' + (run.slice.room || 0);
+  setupWorld(run.seed);
+  G.state = 'play';
+  G.last = performance.now();
+  hideOverlay();
+  $('hud').style.display = 'block';
+  hud();
+}
 /** Boss dead: open the way on. Surface → a road gate; sewer → a ladder up. */
 export function openGate() {
   let bk = -1, bd = -1;

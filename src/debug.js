@@ -1,14 +1,14 @@
 // Hooks for automated smoke tests and manual debugging (window.__scurry).
 import { startRun, checkpoint, realmLevels, menu, enterSewer, exitRoad, exitLadder, exitSecret, setupWorld } from './game/flow.js';
 import { spawnBoss } from './entities/bosses.js';
-import { spawnEnemy, pickType, addPred, mobState, moveBody, wait } from './entities/mobs.js';
+import { spawnEnemy, pickType, addPred, mobState, moveBody, wait, chargeStart, pounceAt, startLob, lobHitR, lobFlight } from './entities/mobs.js';
 import { angD } from './core/util.js';
 import { scentInfo } from './game/scent.js';
 import { trapCount, springTrap } from './game/traps.js';
 import { ductInfo } from './world/ducts.js';
 import { need, addXP } from './game/progress.js';
 import { rummage } from './game/loot.js';
-import { die, pause, HOWTO, pickSlot, renderMenu } from './ui/screens.js';
+import { die, pause, resume, HOWTO, pickSlot, renderMenu } from './ui/screens.js';
 import { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys } from './game/shop.js';
 import { coop, fakePads, asPlayer } from './game/coop.js';
 import { colony, colonyAim, colonyBait, colonySpend, colonyPlace, ratCount } from './game/colony.js';
@@ -62,15 +62,50 @@ import { tickNest, tierHp } from './game/nests.js';
 import { fadeU } from './render/fade.js';
 import { FAMILIES, curD, dName, levelSeed } from './data/world.js';
 import { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS } from './data/levels.js';
+import { sliceApi } from './game/runMode.js';
+import { activeMarkers, floorMarker, floorPathMarker } from './fx/fx.js';
+import { applyHitStop, simDt } from './game/hitstop.js';
+import { warn } from './combat/hazards.js';
+import * as THREE from 'three';
+import { GEO } from './render/models.js';
+import { ringIM } from './render/pools.js';
+import { PAL } from './render/palette.js';
+
+const _tint = new THREE.Color();
+/** Instanced status-ring colours currently pushed to the GPU (hex). */
+export function statusRingColors() {
+  const out = [];
+  const attr = ringIM.instanceColor;
+  if (!attr) return out;
+  for (let i = 0; i < ringIM.count; i++) {
+    _tint.fromBufferAttribute(attr, i);
+    out.push(_tint.getHex() & 0xffffff);
+  }
+  return out;
+}
+/** Unique vertex colours on graded enemy glow meshes. */
+export function glowTintHexes() {
+  const seen = new Set();
+  for (const k in GEO) {
+    const a = GEO[k].glow?.attributes?.color;
+    if (!a) continue;
+    for (let i = 0; i < a.count; i++) {
+      _tint.fromBufferAttribute(a, i);
+      seen.add(_tint.getHex() & 0xffffff);
+    }
+  }
+  return [...seen];
+}
+
 
 export function debugApi(state) {
   initDebugPanel();
   // Browser automation (the test harnesses) skips the exit tally card; a person on ?debug still sees it.
   if (navigator.webdriver) state.G.testNoTally = true;
   return {
-    ...state, M, demoAI, qa: { ...qa, staticChecks }, hud, renderSlots, dropFood,
+    ...state, ...sliceApi(), M, demoAI, qa: { ...qa, staticChecks }, hud, renderSlots, dropFood,
     CLASSES, liveClass, runes: { placeRune, takeRune, bossGear, placeFragment, takeFragment, fragmentSpot, FRAGMENTS, fragCount, greatRune }, announcer: { callName, callout, foodShot, CALLOUTS }, checkpoint, realmLevels, saveMeta, music3: { stems, mixFor, stemsOn, updateStems, nextBar, BAR, settings }, PRIM, SPECIALS, SIGS, startRun, menu, enterSewer, exitRoad, exitLadder, exitSecret, spawnBoss, spawnEnemy, pickType, TUNE, tuneEntries, setTune,
-    hit, die, pause, pickSlot, renderMenu, save, loadSlot, readSlot, shop: { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys }, coop, fakePads, asPlayer, dropKey, freeSpot, pressE, unlockGate, pipeNear, dropPowerup, grantPowerup, puOn, puList, POWERUPS, pingFinds, tallyCalc, tallyContinue, growStats, fadeU, FAMILIES, setupWorld, curD, dName, levelSeed, LEVELS: { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS }, HOWTO, spawnReaper, throwVial, dropVial, popVialsAt, tickThieves, robberAI, turboBlast, turboGain, turboAuraOpacity, breakFoodAt, drainRate, tickNest, tierHp, addXP, gainXP: addXP, chewTarget, useTarget, grabTarget, audioReady, music, musicLevel, renderer, scene, world, update, sync, animate, story: storyApi, streakHit, streakMul, dropCarry, kill, rummage, addPred, scentInfo, trapCount, springTrap, ductInfo,
+    hit, die, pause, resume, pickSlot, renderMenu, activeMarkers, floorMarker, floorPathMarker, applyHitStop, simDt, warn, chargeStart, pounceAt, startLob, lobHitR, lobFlight, save, loadSlot, readSlot, shop: { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys }, coop, fakePads, asPlayer, dropKey, freeSpot, pressE, unlockGate, pipeNear, dropPowerup, grantPowerup, puOn, puList, POWERUPS, pingFinds, tallyCalc, tallyContinue, growStats, fadeU, FAMILIES, setupWorld, curD, dName, levelSeed, LEVELS: { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS }, HOWTO, spawnReaper, throwVial, dropVial, popVialsAt, tickThieves, robberAI, turboBlast, turboGain, turboAuraOpacity, breakFoodAt, drainRate, tickNest, tierHp, addXP, gainXP: addXP, chewTarget, useTarget, grabTarget, audioReady, music, musicLevel, renderer, scene, world, update, sync, animate, story: storyApi, streakHit, streakMul, dropCarry, kill, rummage, addPred, scentInfo, trapCount, springTrap, ductInfo, statusRingColors, glowTintHexes, PAL,
     /** A marked drainpipe (the only climbable wall): stand point, outward normal, top. */
     climbSpot(minTop = 0) {
       const c = state.W.climbs.find(c => c.top >= minTop && c.gx > 3 && c.gz > 3 && c.gx < M.W - 4 && c.gz < M.H - 4);

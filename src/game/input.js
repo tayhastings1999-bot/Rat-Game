@@ -19,11 +19,22 @@ import { turboDown, turboUp } from './turbo.js';
 import { throwVial } from './vials.js';
 import { tallyContinue } from '../ui/tally.js';
 import { stepFrom } from '../render/camstep.js';
+import { isRunMode, handleSliceKey, setGnawHeld, cancelGnaw, bufferInput, noteInput, clearAllBuffers } from './runMode.js';
 
 /** Attack is held while the mouse button, J or the touch button is down. */
 const held = { mouse: false, key: false };
 export const setTouchAttack = on => { G.touchAttack = on; syncAttack(); };
 function syncAttack() { G.attack = held.mouse || held.key || !!G.touchAttack; }
+
+/** Drop a held or buffered attack so a J pressed on pause or a mutation pick cannot fire after resume. */
+export function clearAttackInput() {
+  held.mouse = held.key = false;
+  G.touchAttack = false;
+  syncAttack();
+  if (isRunMode()) clearAllBuffers();
+}
+
+function playAttackOk() { return G.state === 'play'; }
 
 export function initInput() {
   addEventListener('keydown', e => {
@@ -31,13 +42,20 @@ export function initInput() {
     if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') && e.code !== 'Escape') return;
     keys[e.code] = true;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
-    if (e.code === 'KeyJ') { held.key = true; syncAttack(); }
+    if (e.code === 'KeyJ') {
+      if (!playAttackOk()) return;
+      held.key = true; syncAttack();
+      if (isRunMode() && P.gnaw) cancelGnaw('attack');
+      if (isRunMode()) { noteInput('attack'); bufferInput('attack'); }
+    }
     // F6: the second keyboard player (arrows + numpad) drops in, or out again, mid-run.
     if (e.code === 'F6' && G.state === 'play' && !e.repeat) { const k = slotOf('kb2'); if (k > 0) dropOut(k); else dropIn('kb2'); }
-    if (e.code === 'KeyX' && G.state === 'play') turboDown();
+    if (e.code === 'KeyX' && G.state === 'play' && !isRunMode()) turboDown();
     if (e.repeat) return;
+    if (isRunMode() && handleSliceKey(e.code)) return;
     const s = G.state;
     if (s === 'play') {
+      if (isRunMode() && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) noteInput('move');
       if (e.code === 'Escape' || e.code === 'KeyP') { pause(true); return; }
       if (P.downed || (coop.on && P2_CODES.has(e.code))) return; // co-op: downed, or another player's key
       if (e.code === 'Space') P.buffer = 0.13;
@@ -74,8 +92,11 @@ export function initInput() {
   addEventListener('keyup', e => {
     keys[e.code] = false;
     if (e.code === 'KeyJ') { held.key = false; syncAttack(); }
-    if (e.code === 'KeyX') turboUp();
-    if (e.code === 'KeyE') { P.chewing = false; P.chewT = 0; }
+    if (e.code === 'KeyX' && !isRunMode()) turboUp();
+    if (e.code === 'KeyE') {
+      if (isRunMode()) setGnawHeld(false);
+      else { P.chewing = false; P.chewT = 0; }
+    }
   });
   addEventListener('blur', () => {
     for (const k in keys) keys[k] = false;
@@ -87,7 +108,13 @@ export function initInput() {
   // Left button attacks; the canvas never orbits the camera.
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') return; // touch attacks with its own button
-    if (e.button === 0) { held.mouse = true; syncAttack(); canvas.setPointerCapture(e.pointerId); }
+    if (e.button === 0) {
+      if (!playAttackOk()) return;
+      held.mouse = true; syncAttack();
+      if (isRunMode() && P.gnaw) cancelGnaw('attack');
+      if (isRunMode()) { noteInput('attack'); bufferInput('attack'); }
+      canvas.setPointerCapture(e.pointerId);
+    }
   });
   const up = e => { if (e.pointerType !== 'touch' && e.button === 0) { held.mouse = false; syncAttack(); } };
   canvas.addEventListener('pointerup', up);

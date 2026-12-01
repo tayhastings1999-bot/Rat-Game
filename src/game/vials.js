@@ -2,6 +2,7 @@
 // around you, hitting everything in a wide circle (nests too) for damage that
 // scales with Magic. You carry up to TUNE.vials.max; they turn up in chests,
 // bins and on elites, and sit on the floor as glowing green flasks.
+import { applyHitStop } from './hitstop.js';
 import * as THREE from 'three';
 import { rand } from '../core/util.js';
 import { G, P, W, run } from '../core/state.js';
@@ -67,7 +68,7 @@ export function burst(x, y, z, mul = 1) {
   fx('ring', x, y, z, R, 0x9be06a, 0.6);
   puff(x, y + 0.4, z, 0x9be06a, 50, 9);
   G.shake = Math.max(G.shake, 0.6);
-  G.hitStop = Math.max(G.hitStop, 0.08);
+  applyHitStop(G, 0.08);
   sfx('boom');
 }
 

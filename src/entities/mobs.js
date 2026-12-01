@@ -5,7 +5,7 @@
 import { rand, randi, clamp, angD, pick, keep, TAU, PI2 } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { scene } from '../render/renderer.js';
-import { fx, puff, spark, blood, dnum, swipeFx } from '../fx/fx.js';
+import { fx, puff, spark, blood, dnum, swipeFx, floorMarker, floorPathMarker } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { banner } from '../ui/hud.js';
 import { M, G as GRAV, toW, tileAt, floorY, solidFor, flowDir, collideBody, DRY, freeSpot, nearFree } from '../world/grid.js';
@@ -197,7 +197,21 @@ export function flyTo(e, dt, tx, ty, tz, sp) {
 
 // ---------- attack building blocks (shared with bosses) ----------
 /** Wind up for t seconds (flashing red), then run fn. */
-export function wait(e, t, fn, up = 0, tk) { e.st = 'wind'; e.tt = t; e.tel = t; e.tel0 = t; e.act = fn; e.up = up; e.tk = tk || e.tkNext || 'melee'; }
+export function wait(e, t, fn, up = 0, tk) {
+  tk = tk || e.tkNext || 'melee';
+  if (run.mode === 'run') {
+    const Tel = TUNE.runMode.tel;
+    const min = e.boss ? Tel.boss : (e.heavy || e.type === 'brute' ? Tel.heavy : Tel.light);
+    t = Math.max(t, min);
+    // Leap, shot, charge and area tells are drawn at the path / landing / damage
+    // radius by the attack itself. Melee still marks under the body.
+    if (tk !== 'leap' && tk !== 'shot' && tk !== 'charge' && tk !== 'area') {
+      const R = (e.r || 0.5) + 1.3;
+      floorMarker(e.x, floorY(e.x, e.z), e.z, R, t);
+    }
+  }
+  e.st = 'wind'; e.tt = t; e.tel = t; e.tel0 = t; e.act = fn; e.up = up; e.tk = tk;
+}
 /** Telegraph colours: red = melee, purple = projectile, yellow = area. */
 export const TK_COL = { melee: 0xff2a1a, shot: 0xb050ff, area: 0xffc020 };
 export function bite(e, R, dmg) {
@@ -218,23 +232,51 @@ export function aimShot(e, spd, dmg, col, life = 1.2, off = 0, size = 1, at = nu
   p.size = size;
   return p;
 }
+/** Actual player-hit radius of a lob (matches update.js eproj). */
+export function lobHitR(size = 1.4) {
+  return 0.45 + (size > 1 ? (size - 1) * 0.3 : 0);
+}
+
+export function lobFlight(e, tx, tz, spd) {
+  const D = Math.hypot(tx - e.x, tz - e.z);
+  return clamp(D / spd, 0.45, 1.5);
+}
+
 export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
-  const y0 = e.y + e.h * 0.7, D = Math.hypot(tx - e.x, tz - e.z), ft = clamp(D / spd, 0.45, 1.5), g = GRAV * 0.55;
+  const y0 = e.y + e.h * 0.7, ft = lobFlight(e, tx, tz, spd), g = GRAV * 0.55;
   const p = glob(e.x, y0, e.z, (tx - e.x) / ft, (ty + 0.3 - y0) / ft + 0.5 * g * ft, (tz - e.z) / ft, dmg, col);
   p.g = g;
   p.pud = pud;
   p.size = size;
   p.r = 0.5 + size * 0.3;
   p.life = 4;
-  fx('ring', tx, ty, tz, 1.4, TK_COL.shot, ft, 0, 0.7);
+  // Run mode: R38 landing marker is placed at wind-up (startLob). No purple ring.
+  if (run.mode !== 'run') fx('ring', tx, ty, tz, 1.4, TK_COL.shot, ft, 0, 0.7);
   return p;
+}
+
+/** Wind up, mark the locked landing with an R38 marker through impact, then lob. */
+export function startLob(e, wind, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
+  const ft = lobFlight(e, tx, tz, spd);
+  if (run.mode === 'run') {
+    const Tel = TUNE.runMode.tel;
+    const min = e.boss ? Tel.boss : (e.heavy || e.type === 'brute' ? Tel.heavy : Tel.light);
+    wind = Math.max(wind, min);
+    floorMarker(tx, floorY(tx, tz), tz, lobHitR(size), wind + ft);
+  }
+  wait(e, wind, e => lobAt(e, tx, ty, tz, spd, dmg, col, pud, size), 0, 'shot');
 }
 export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
   let tx = target ? target.x : P.x + P.vx * wind * 0.5, tz = target ? target.z : P.z + P.vz * wind * 0.5;
   if (!roof && solidFor(tileAt(tx, tz), false) && floorY(tx, tz) > P.y + 0.5) { tx = P.x; tz = P.z; }
   const ty = floorY(tx, tz);
-  fx('warn', tx, ty, tz, R, 0xff7a1a, wind + dur, 0, 0.45);
-  fx('ring', tx, ty, tz, R, 0xff4a2a, wind + dur, 0, 0.9);
+  if (run.mode === 'run') {
+    wind = Math.max(wind, TUNE.runMode.tel.light);
+    floorMarker(tx, ty, tz, R, wind + dur); // persist through the leap until impact
+  } else {
+    fx('warn', tx, ty, tz, R, 0xff7a1a, wind + dur, 0, 0.45);
+    fx('ring', tx, ty, tz, R, 0xff4a2a, wind + dur, 0, 0.9);
+  }
   wait(e, wind, e => {
     Object.assign(e, {
       st: 'leap', tt: dur, lt: dur, sx: e.x, sy: e.y, sz: e.z, tx, ty, tz, lh: hgt,
@@ -244,15 +286,26 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
         if (after && !e.dead) after(e);
       },
     });
-  });
+  }, 0, 'leap');
 }
 /** `aim(e)` may return a heading (bosses lead you); `bounces` ricochets off walls, re-aiming each time. */
 export function chargeStart(e, wind, spd, dur, aim, bounces = 0) {
-  fx('ring', e.x, e.y, e.z, e.r + 1.2, 0xff3a20, wind, 0, 0.9);
-  wait(e, wind, e => {
+  if (run.mode === 'run') {
+    const Tel = TUNE.runMode.tel;
+    const min = e.boss ? Tel.boss : Tel.heavy;
+    wind = Math.max(wind, min);
     const a = aim ? aim(e) : Math.atan2(P.x - e.x, P.z - e.z);
+    e.chargeA = a;
+    const dist = spd * dur;
+    const half = (e.r || 1) + 0.6; // hit check is e.r + 0.6; outline = damage radius
+    floorPathMarker(e.x, floorY(e.x, e.z), e.z, Math.sin(a), Math.cos(a), dist, half * 2, wind + dur);
+  } else {
+    fx('ring', e.x, e.y, e.z, e.r + 1.2, 0xff3a20, wind, 0, 0.9);
+  }
+  wait(e, wind, e => {
+    const a = (run.mode === 'run' && e.chargeA != null) ? e.chargeA : (aim ? aim(e) : Math.atan2(P.x - e.x, P.z - e.z));
     Object.assign(e, { st: 'charge', tt: dur, ct: dur, cx: Math.sin(a), cz: Math.cos(a), cs: spd, hitP: 0, bounces, reaim: aim });
-  });
+  }, 0, 'charge');
 }
 export function swoop(e, dur) {
   const px = P.x, py = P.y + 0.5, pz = P.z, p0 = [e.x, e.y, e.z], p2 = [px + (px - e.x), py + 4, pz + (pz - e.z)];
@@ -373,7 +426,11 @@ export const MOBAI = {
     e.jk -= dt;
     if (e.jk <= 0) { e.jk = rand(0.07, 0.2); e.lat = rand(-2.4, 2.4); }
     groundChase(e, dt, sp, d < 3 ? e.lat * 0.4 : e.lat);
-    if (e.cd <= 0 && d < e.r + 0.8) { e.cd = 0.8; bite(e, 0.9, e.dmg); }
+    if (e.cd <= 0 && d < e.r + 0.8) {
+      e.cd = 0.8;
+      if (run.mode === 'run') wait(e, TUNE.runMode.tel.light, e => bite(e, 0.9, e.dmg));
+      else bite(e, 0.9, e.dmg);
+    }
   },
   tick(e, dt, dx, dz, d, sp) {
     e.jk -= dt;
@@ -401,7 +458,7 @@ export const MOBAI = {
     e.ang = Math.atan2(dx, dz);
     if (e.cd <= 0) {
       if (d < 4.2 && Math.random() < 0.45) { e.cd = 3; chargeStart(e, 0.5, 13, 0.6); }
-      else if (d < 17) { e.cd = 2.3; wait(e, 0.35, e => lobAt(e, P.x + P.vx * 0.6, P.y, P.z + P.vz * 0.6, 11, e.dmg, 0x9be06a, 'poison'), 0, 'shot'); }
+      else if (d < 17) { e.cd = 2.3; startLob(e, 0.35, P.x + P.vx * 0.6, P.y, P.z + P.vz * 0.6, 11, e.dmg, 0x9be06a, 'poison'); }
       else e.cd = 0.5;
     }
   },
@@ -410,7 +467,7 @@ export const MOBAI = {
     if (e.cd <= 0) {
       if (d < 3.4) { e.cd = 2.6; warn(e.x, e.z, 3.9, 0.75, e.dmg * 1.2, { y: e.y, kb: 1 }); wait(e, 0.75, null, 0, 'area'); }
       else if (d > 4 && d < 13 && Math.random() < 0.55) { e.cd = 3.4; chargeStart(e, 0.65, 17, 0.85); }
-      else if (d > 6 && Math.random() < 0.5) { e.cd = 3; wait(e, 0.55, e => lobAt(e, P.x, P.y, P.z, 13, e.dmg, 0x7a6a5a, null, 2.4), 0, 'shot'); }
+      else if (d > 6 && Math.random() < 0.5) { e.cd = 3; startLob(e, 0.55, P.x, P.y, P.z, 13, e.dmg, 0x7a6a5a, null, 2.4); }
       else e.cd = 0.5;
     }
   },
@@ -422,7 +479,19 @@ export const MOBAI = {
     if (e.cd <= 0) {
       if (d < 2) { e.cd = 1.2; wait(e, 0.24, e => { cone(e, 2.2, 1.1, e.dmg); wait(e, 0.16, e => cone(e, 2.2, 1.1, e.dmg * 0.8)); }); }
       else if (d < 9 && (low || Math.random() < 0.55)) { e.cd = low ? 1.6 : 2.3; pounceAt(e, 0.48, 0.5, 2.4, e.dmg * 1.4, 1.8); }
-      else if (d > 4) { e.cd = 2.4; wait(e, 0.4, e => { for (let i = 0; i < (low ? 3 : 1); i++) lobAt(e, P.x + P.vx * 0.5 + rand(-1.5, 1.5) * i, P.y, P.z + P.vz * 0.5 + rand(-1.5, 1.5) * i, 10, e.dmg * 0.8, 0xa08060, null, 1.6); }, 0, 'shot'); }
+      else if (d > 4) {
+        e.cd = 2.4;
+        const n = low ? 3 : 1, shots = [];
+        for (let i = 0; i < n; i++) shots.push([P.x + P.vx * 0.5 + rand(-1.5, 1.5) * i, P.y, P.z + P.vz * 0.5 + rand(-1.5, 1.5) * i]);
+        let wind = 0.4;
+        if (run.mode === 'run') {
+          const Tel = TUNE.runMode.tel;
+          wind = Math.max(wind, e.boss ? Tel.boss : Tel.light);
+          const ft = Math.max(...shots.map(s => lobFlight(e, s[0], s[2], 10)));
+          for (const s of shots) floorMarker(s[0], floorY(s[0], s[2]), s[2], lobHitR(1.6), wind + ft);
+        }
+        wait(e, wind, e => { for (const s of shots) lobAt(e, s[0], s[1], s[2], 10, e.dmg * 0.8, 0xa08060, null, 1.6); }, 0, 'shot');
+      }
       else e.cd = 0.3;
     }
   },
@@ -440,7 +509,16 @@ export const MOBAI = {
     if (e.cd <= 0) {
       if (d < 10 && Math.random() < 0.55) {
         e.cd = 2.6; sfx('screech');
-        wait(e, 0.5, e => { const tx = P.x, ty = P.y + 0.5, tz = P.z; fx('ring', tx, floorY(tx, tz), tz, 1.4, 0xff3a20, 0.45, 0, 0.9); Object.assign(e, { st: 'dive', tt: 0.9, tx, ty, tz, hitP: 0 }); }, 3.5);
+        const tx = P.x, ty = P.y + 0.5, tz = P.z;
+        let wind = 0.5;
+        if (run.mode === 'run') {
+          wind = Math.max(wind, TUNE.runMode.tel.light);
+          floorMarker(tx, floorY(tx, tz), tz, (e.r || 0.5) + 0.7, wind + 0.9);
+        }
+        wait(e, wind, e => {
+          if (run.mode !== 'run') fx('ring', tx, floorY(tx, tz), tz, 1.4, 0xff3a20, 0.45, 0, 0.9);
+          Object.assign(e, { st: 'dive', tt: 0.9, tx, ty, tz, hitP: 0 });
+        }, 3.5);
       } else if (d < 6) { e.cd = 4; sfx('screech'); warn(e.x, e.z, 4.4, 0.85, e.dmg * 0.9, { y: Math.min(e.y - 1, P.y), slow: 1, col: 0xffb040 }); wait(e, 0.85, null, 0, 'area'); }
       else e.cd = 0.4;
     }
@@ -575,6 +653,7 @@ export function updateEnemies(dt0, cap) {
       e.dead = true; run.kills++; run.pitKills = (run.pitKills || 0) + 1; addXP(e.xp || 1); continue;
     }
     // Poison and burn ticks.
+    if (e.freezeT > 0) e.freezeT = Math.max(0, e.freezeT - dt);
     if (e.pT > 0 || e.bT > 0) {
       e.dT -= dt;
       if (e.dT <= 0) {
@@ -645,7 +724,10 @@ export function updateEnemies(dt0, cap) {
       e.tel0 = e.wind;
       e.tk = 'melee';
       e.atkCd = 1 + e.wind;
-      if (big) fx('ring', e.x, e.y, e.z, reach + 0.6, 0xff3020, e.wind, 0, 0.9);
+      if (big) {
+        if (run.mode === 'run') floorMarker(e.x, floorY(e.x, e.z), e.z, reach + 0.6, e.wind);
+        else fx('ring', e.x, e.y, e.z, reach + 0.6, 0xff3020, e.wind, 0, 0.9);
+      }
     }
   }
   // Separation (and bonks) between bodies, using a coarse spatial grid instead of every pair.

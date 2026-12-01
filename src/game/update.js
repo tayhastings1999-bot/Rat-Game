@@ -42,6 +42,7 @@ import { tickPowerups, puOn } from './powerups.js';
 import { tickFinds } from './finds.js';
 import { coop, coopUpdate, coopSplit, padSolo } from './coop.js';
 import { foodShot } from './announcer.js';
+import { isRunMode, tickRunMode } from './runMode.js';
 
 let seenT = 0;
 
@@ -250,7 +251,8 @@ function updateCarry(dt) {
     o.mesh.position.set(o.x, o.y - o.th / 2, o.z);
     o.mesh.rotation.y = f;
   }
-  if (P.chewing) {
+  if (isRunMode()) { /* corpse gnaw is stepped in tickRunMode */ }
+  else if (P.chewing) {
     const c = keys.KeyE && chewTarget();
     if (!c) { P.chewing = false; P.chewT = 0; }
     else {
@@ -418,7 +420,8 @@ export function markSafe() {
 function updateSolo(dt) {
   run.time += dt;
   tickPlayerTimers(dt);
-  tickDucts(dt);
+  if (isRunMode()) tickRunMode(dt);
+  if (!isRunMode()) tickDucts(dt);
   updateZones(dt);
   stepPlayer(dt / 2);
   stepPlayer(dt / 2);
@@ -439,15 +442,17 @@ function updateSolo(dt) {
     M.spawnTiles = [];
     for (let k = 0; k < M.flow.length; k++) if (M.flow[k] >= lo && M.flow[k] <= hi && DRY(M.grid[k]) && !M.inside[k]) M.spawnTiles.push(k);
   }
-  // Carrying the cheese wheel draws the horde twice as fast.
-  const cap = spawnTick(dt * (G.boss ? 0.6 : 1) * (carryingWheel() ? 2 : 1));
-  // Smashing every nest wakes the boss.
-  // The boss wakes when the nests are gone, or after TUNE.nests.bossAfter seconds in the level regardless: nests are
-  // endless (they spawn until destroyed), so a level can't stall on one hidden nest. bossAfter is 600 s, a ~10 min fallback (P21-1).
-  const lvlT = run.time - (run.dStart || 0);
-  if (!run.bossDone && !G.boss && (run.nests <= 0 || lvlT > TUNE.nests.bossAfter) && M.spawnTiles.length && (!run.secret || run.secret === 'garden')) spawnBoss(); // the Bone Garden is the one secret zone with a boss
-  tickSecret(dt, openGate, exitSecret);
-  tickSecretDrain(dt, enterSecret);
+  // Carrying the cheese wheel draws the horde twice as fast. The slice spawns its own waves, so skip the nest horde.
+  const cap = isRunMode() ? TUNE.enemies.cap : spawnTick(dt * (G.boss ? 0.6 : 1) * (carryingWheel() ? 2 : 1));
+  if (!isRunMode()) {
+    // Smashing every nest wakes the boss.
+    // The boss wakes when the nests are gone, or after TUNE.nests.bossAfter seconds in the level regardless: nests are
+    // endless (they spawn until destroyed), so a level can't stall on one hidden nest. bossAfter is 600 s, a ~10 min fallback (P21-1).
+    const lvlT = run.time - (run.dStart || 0);
+    if (!run.bossDone && !G.boss && (run.nests <= 0 || lvlT > TUNE.nests.bossAfter) && M.spawnTiles.length && (!run.secret || run.secret === 'garden')) spawnBoss(); // the Bone Garden is the one secret zone with a boss
+    tickSecret(dt, openGate, exitSecret);
+    tickSecretDrain(dt, enterSecret);
+  }
   G.spawnCap = cap;
   { const back = coopSplit('enemies'); updateEnemies(dt, cap); back(); }
   colonyTick(dt); // the swarm prototype (?swarm): after the enemies move, so pinned ones stay put
@@ -465,17 +470,16 @@ function updateSolo(dt) {
   tickPersonality(dt, st.maxHp);
   tickRoles(dt);
   tickSig(dt);
-  tickTurbo(dt);
+  if (!isRunMode()) tickTurbo(dt);
   tickVials(dt);
-  tickRunes(dt);
+  if (!isRunMode()) tickRunes(dt);
   tickPowerups(dt);
-  tickFinds(dt);
+  if (!isRunMode()) tickFinds(dt);
   tickSetPieces(dt);
   updatePickups(dt);
   tickFood(dt);
-  tickReaperSpawn(dt);
-  tickThieves(dt);
-  const exits = G.exits && G.exits.length ? G.exits : G.exitD ? [G.exitD] : [];
+  if (!isRunMode()) { tickReaperSpawn(dt); tickThieves(dt); }
+  const exits = isRunMode() ? [] : (G.exits && G.exits.length ? G.exits : G.exitD ? [G.exitD] : []);
   const ex = exits.find(ex => Math.hypot(P.x - ex.x, P.z - ex.z) < 1.8 && Math.abs(P.y - floorY(ex.x, ex.z)) < 0.8);
   if (ex) {
     if (run.secret) exitSecret();

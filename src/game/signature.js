@@ -4,6 +4,7 @@
 //   Warlock   Hex Marks    — mark up to five mobs ahead; the marks detonate.
 //   Tank      Shield Parry — brace: the next hit is blocked, stuns and reflects.
 //   Sneak     Shadowstep   — vanish and reappear behind a mob, facing its back.
+import { applyHitStop } from './hitstop.js';
 import { rand, angD } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { puff, spark, boom, dnum } from '../fx/fx.js';
@@ -111,7 +112,7 @@ export function tryParry(from) {
   P.parry = 0;
   sfx('clank');
   sfx('perfect');
-  G.hitStop = Math.max(G.hitStop, 0.08);
+  applyHitStop(G, 0.08);
   spark(P.x + Math.sin(P.facing) * 0.7, P.y + 0.7, P.z + Math.cos(P.facing) * 0.7, 1.6, 0xffe0a0);
   dnum(P.x, P.y + 1.8, P.z, 'PARRIED', 'crit');
   if (from && from.hp != null && !from.dead) { from.stun = from.boss ? 0.8 : 1.6; hit(from, 40, Math.atan2(from.x - P.x, from.z - P.z), from.boss ? 0 : 14, 'special'); }

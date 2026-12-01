@@ -13,16 +13,36 @@ import { banner } from '../ui/hud.js';
 /** Window at the start of a roll (seconds) in which a hit you slip through counts as perfect. */
 export const PERFECT_WINDOW = 0.24;
 
+let runLog = null;
+/** runMode registers this so perfect-dodge slow-mo can log start/end without a cycle. */
+export function setRunEventLog(fn) { runLog = fn; }
+
 /**
  * Called by hurtP when an attack lands during roll i-frames. If it was in the
  * opening window of the roll: slow-mo, a two-second guaranteed-crit window,
  * the roll's stamina back, and a few hits of streak.
  */
 export function tryPerfectDodge() {
-  if (!(P.roll > 0) || 0.3 - P.roll > PERFECT_WINDOW || (P.pdCd || 0) > G.time) return;
-  P.pdCd = G.time + 0.5;
-  P.perfectT = 2;
-  G.slowMo = 0.45;
+  if (!(P.roll > 0)) return;
+  const inRun = run.mode === 'run';
+  if (inRun) {
+    const elapsed = (run.time || 0) - (P.dodgeT0 || 0);
+    if (elapsed > PERFECT_WINDOW) return;
+    // At most once per dodge cooldown; never chain an already-running slow-mo.
+    if (P.perfectSlowDodge === P.dodgeT0) return;
+    if ((G.slowMo || 0) > 0) return;
+    const cap = TUNE.runMode.perfectSlowMo ?? 0.3;
+    P.perfectSlowDodge = P.dodgeT0;
+    P.perfectT = 2;
+    G.slowMo = cap;
+    G._slowMoLogged = true;
+    runLog?.('slowmo-start', { dur: cap });
+  } else {
+    if (0.3 - P.roll > PERFECT_WINDOW || (P.pdCd || 0) > G.time) return;
+    P.pdCd = G.time + 0.5;
+    P.perfectT = 2;
+    G.slowMo = 0.45;
+  }
   streakHit(TUNE.turbo.streak.perfectHits);
   run.perfects = (run.perfects || 0) + 1;
   dnum(P.x, P.y + 1.8, P.z, 'PERFECT', 'crit');
@@ -34,6 +54,10 @@ export function tryPerfectDodge() {
 export const perfectCrit = () => (P.perfectT || 0) > 0;
 export function tickFeel(dt) {
   if (P.perfectT > 0) P.perfectT -= dt;
+  if (G._slowMoLogged && !(G.slowMo > 0)) {
+    G._slowMoLogged = false;
+    runLog?.('slowmo-end');
+  }
   // Low-HP heartbeat: emit an audio hook only (no files). Rate rises as health falls.
   if (G.state !== 'play' || !st.maxHp) { G.hbT = 0; return; }
   const frac = run.hp / st.maxHp, F = TUNE.feel;

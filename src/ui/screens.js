@@ -22,12 +22,16 @@ import { SIGS } from '../game/signature.js';
 import { BLASTS } from '../game/turbo.js';
 import { STAT_KEYS, STAT_NAMES } from '../game/stats.js';
 import { TUNE } from '../tuning.js';
+import { wantRunMode, onSlicePlayerDeath, clearAllBuffers } from '../game/runMode.js';
 
 const ov = $('overlay');
 export function show(h) { ov.innerHTML = h; ov.classList.remove('hide'); ov.scrollTop = 0; }
 export function hideOverlay() { ov.classList.add('hide'); document.activeElement?.blur(); }
 export function resume() {
   hideOverlay();
+  G.attack = false;
+  G.touchAttack = false;
+  clearAllBuffers();
   G.state = 'play';
   G.last = performance.now();
 }
@@ -63,7 +67,7 @@ export function renderSlotSelect() {
       <button class="btn ghost" data-del="${i}" style="font-size:11px;padding:6px 10px">Delete</button></div>`;
   };
   show(`<div class="panel frame">
-    <div class="kick px">A rat brawler · Streets above, sewer below</div><h1>Scurry</h1>
+    <div class="kick px">${wantRunMode() ? 'Bite, Mutate, Escape · a short-room slice (?mode=run)' : 'A rat brawler · Streets above, sewer below'}</div><h1>Scurry</h1>
     <p>Pick a burrow. Each one keeps its own gold, upgrades, furs and story.</p>
     <div class="cards">${Array.from({ length: SLOTS }, (_, j) => slot(j + 1)).join('')}</div>
     <p class="px" style="font-size:12px">Press 1–${SLOTS}</p></div>`);
@@ -184,6 +188,9 @@ export function renderMenu() {
 const storyTitle = () => { const n = chapter(), c = CHAPTERS[n]; return c ? `Chapter ${n} · ${c.t}` : n >= 8 ? 'Complete' : 'Not started'; };
 export function pause(on) {
   if (!on) { resume(); return; }
+  G.attack = false;
+  G.touchAttack = false;
+  clearAllBuffers();
   G.state = 'paused';
   show(`<div class="panel narrow frame"><div class="kick px">${fmt(run.time)} · Lv ${run.level} · ${dName()}</div><h2>Paused</h2>
     ${run.mods.map(m => `<p><span class="chip" style="--cc:${MODS[m].col}">${MODS[m].name}</span> ${MODS[m].desc}</p>`).join('')}
@@ -226,6 +233,7 @@ function dmgTable() {
 }
 
 export function die() {
+  if (run.mode === 'run') { onSlicePlayerDeath(); return; }
   if (cheatDeath()) { banner('Second Tail', 'Back on your feet'); return; }
   if (coopDown()) return; // co-op: down until revived, while anyone still stands
   coopEnd();

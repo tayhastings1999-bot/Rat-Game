@@ -4,7 +4,7 @@ import { keep } from '../core/util.js';
 import { G, P, W, run } from '../core/state.js';
 import { scene } from '../render/renderer.js';
 import { flameTex } from '../render/textures.js';
-import { fx, boom } from '../fx/fx.js';
+import { fx, boom, floorMarker } from '../fx/fx.js';
 import { floorY } from '../world/grid.js';
 import { hit, hurtP } from './combat.js';
 
@@ -17,7 +17,7 @@ for (let i = 0; i < PUD_CAP; i++) {
   pudSpr.push(s);
 }
 /** kind → [colour, damage per tick]. Enemy-owned puddles ('e') hurt the rat; 'p' ones hurt the horde. */
-const PUD = { fire: [0xff7a2a, 5], poison: [0x8ad040, 4], sludge: [0x6ab030, 9], pfire: [0xff9a3a, 12] };
+const PUD = { fire: [0xff7a2a, 5], poison: [0x8ad040, 4], sludge: [0x6ab030, 9], pfire: [0xff9a3a, 12], acid: [0x9be06a, 5] };
 
 export function puddle(kind, x, z, R, t, own) {
   if (W.puddles.length >= PUD_CAP) W.puddles.shift();
@@ -27,8 +27,13 @@ export function puddle(kind, x, z, R, t, own) {
 /** Telegraph a circle on the ground, then hit whatever is still inside when it fires. */
 export function warn(x, z, R, t, dmg, o = {}) {
   const y = o.y ?? floorY(x, z);
-  fx('warn', x, y, z, R, o.col || 0xffb020, t, 0, 0.5);
-  fx('ring', x, y, z, R, o.col || 0xffd040, t, 0, 0.9);
+  if (run.mode === 'run') {
+    // R38 only: outline equals the damage radius. No red/yellow/purple rings.
+    floorMarker(x, y, z, R, t);
+  } else {
+    fx('warn', x, y, z, R, o.col || 0xffb020, t, 0, 0.5);
+    fx('ring', x, y, z, R, o.col || 0xffd040, t, 0, 0.9);
+  }
   W.hazQ.push({ x, y, z, R, t, dmg, o });
 }
 

@@ -18,6 +18,7 @@ import { fadeU } from '../render/fade.js';
 import { syncTurboFx } from './turbo.js';
 import { coopAnimate, coopFrame } from './coop.js';
 import { TUNE } from '../tuning.js';
+import { PAL } from '../render/palette.js';
 import { CORRUPT } from '../data/items.js';
 import { isSewer } from '../data/world.js';
 import { blob, ratExtras } from '../entities/rat.js';
@@ -136,7 +137,7 @@ export function sync(dt) {
       dummy.scale.setScalar(e.r * (e.champion ? 2.6 : 1.8) * (1 + 0.08 * Math.sin(G.time * 8 + e.ph)));
       dummy.updateMatrix();
       ringIM.setMatrixAt(rings, dummy.matrix);
-      ringIM.setColorAt(rings, e.hexT > 0 ? tmpC.setHex(0xc070ff) : e.champion ? tmpC.setHex(0xff7a1a) : e.corrupt ? corruptCol[e.corrupt] : tmpC.setHex(0x7a3cff));
+      ringIM.setColorAt(rings, e.hexT > 0 ? tmpC.setHex(0xc070ff) : e.champion ? tmpC.setHex(PAL.bone) : e.corrupt ? corruptCol[e.corrupt] : tmpC.setHex(0x7a3cff));
       rings++;
     }
   }
@@ -157,9 +158,13 @@ export function sync(dt) {
   ringIM.instanceMatrix.needsUpdate = true;
   if (ringIM.instanceColor) ringIM.instanceColor.needsUpdate = true;
   // Ragdoll corpses: a short tumble along the killing blow, then they pop.
+  // In run mode, a fresh corpse stays on the floor as a gnaw target (cream pulse outline).
   keep(W.corpses, c => {
     c.t += vdt;
-    if (c.t >= c.life) {
+    const edible = run.mode === 'run' && !c.eaten && (c.freshT || 0) > 0;
+    if (edible) c.freshT -= vdt;
+    const stay = run.mode === 'run' && !c.eaten && ((c.freshT || 0) > 0);
+    if (!stay && c.t >= (run.mode === 'run' ? 0.7 : c.life)) {
       puff(c.x, c.y + 0.2, c.z, c.col, 4, 2);
       decal(c.x, floorY(c.x, c.z) + 0.012, c.z, rand(0.7, 1.2) * c.sc, c.blood);
       return false;
@@ -171,14 +176,21 @@ export function sync(dt) {
     c.rx += c.sx * vdt; c.rz += c.sz * vdt;
     const i = cnt[c.type]++;
     if (i >= MOB_CAP || !IMB[c.type]) return true;
-    const u = c.t / c.life, shrink = u > 0.7 ? 1 - (u - 0.7) / 0.3 * 0.6 : 1;
+    const u = stay ? Math.min(1, c.t / 0.55) : c.t / c.life;
+    const shrink = stay ? 1 : (u > 0.7 ? 1 - (u - 0.7) / 0.3 * 0.6 : 1);
     dummy.position.set(c.x, c.y, c.z);
-    dummy.rotation.set(c.rx, c.ang, c.rz + (c.fly ? c.t * 9 : 0));
-    dummy.scale.set(c.sc * shrink, c.sc * shrink * (u > 0.7 ? 0.7 : 1), c.sc * shrink);
+    dummy.rotation.set(stay && u >= 1 ? 1.2 : c.rx, c.ang, stay && u >= 1 ? 0.2 : c.rz + (c.fly ? c.t * 9 : 0));
+    dummy.scale.set(c.sc * shrink, c.sc * shrink * (stay ? 0.85 : (u > 0.7 ? 0.7 : 1)), c.sc * shrink);
     dummy.updateMatrix();
     IMB[c.type].setMatrixAt(i, dummy.matrix);
     IMG[c.type].setMatrixAt(i, dummy.matrix);
-    IMB[c.type].setColorAt(i, tmpC.setScalar(0.45));
+    if (stay) {
+      // 1 px cream #EADBC0 pulse so edible corpses read as gnaw targets.
+      const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin((G.time || 0) * 8 + (c.x || 0)));
+      IMB[c.type].setColorAt(i, tmpC.setHex(0xeadbc0).multiplyScalar(pulse));
+    } else {
+      IMB[c.type].setColorAt(i, tmpC.setScalar(0.45));
+    }
     IMB[c.type].userData.rA.setXYZW(i, c.gph, 0.6, 1, c.ph);
     IMB[c.type].userData.rB.setXYZW(i, 0, 0, Math.sin(c.t * 30) * 0.6, c.t * 30);
     return true;

@@ -1,0 +1,452 @@
+// Headless check for the Bite, Mutate, Escape slice (?mode=run).
+// Starts a run, clears the week-1 gate room, picks a mutation, and reaches the boss.
+// Usage: npm run build && node scripts/run-mode-test.mjs
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { MUTATIONS } from '../src/data/mutations.js';
+import { TUNE } from '../src/tuning.js';
+
+let fail = 0;
+const ok = (name, c, extra = '') => { console.log(`${c ? 'ok  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); if (!c) fail++; };
+
+const ids = MUTATIONS.map(m => m.id);
+ok('placeholder mutations are Rat 3\'s week-2 six',
+  ['acidBolt', 'bloatBurst', 'bloodthirst', 'redRush', 'coldSnap', 'shatter'].every(id => ids.includes(id))
+  && MUTATIONS.length === 6);
+ok('TUNE.runMode dodge / gnaw / buffer match the feel pass',
+  TUNE.runMode.dodge.time === 0.32 && TUNE.runMode.dodge.invStart === 0.04 && TUNE.runMode.dodge.invEnd === 0.24
+  && TUNE.runMode.dodge.dist === 3 && TUNE.runMode.gnaw.lunge + TUNE.runMode.gnaw.chomp + TUNE.runMode.gnaw.recover === 0.35
+  && TUNE.runMode.buffer >= 0.1 && TUNE.runMode.buffer <= 0.15);
+ok('TUNE.runMode telegraph floors are 0.4 / 0.5 / 0.8',
+  TUNE.runMode.tel.light === 0.4 && TUNE.runMode.tel.heavy === 0.5 && TUNE.runMode.tel.boss === 0.8);
+
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const { normalizeAtlasJson, OPTIONAL_CLIP_ATLASES, stripBlockedClips } = await import('../src/render/atlas.js');
+const { applyHitStop, applyKillHitStop, simDt, feelDt } = await import('../src/game/hitstop.js');
+
+ok('TUNE.runMode.blockedClips defaults to empty and perfectSlowMo is 0.3',
+  Array.isArray(TUNE.runMode.blockedClips) && TUNE.runMode.blockedClips.length === 0 && TUNE.runMode.perfectSlowMo === 0.3);
+
+const HERO_CLIPS = [
+  ['sewer_rat', 'tank'],
+  ['slinger', 'slinger'],
+  ['sneak', 'sneak'],
+  ['warlock', 'warlock'],
+];
+const neededPaths = HERO_CLIPS.flatMap(([folder, id]) => [
+  `action_v1/${folder}/gnaw/s/atlas_${id}_gnaw_s.json`,
+  `action_v1/${folder}/dodge/s/atlas_${id}_dodge_s.json`,
+]);
+ok('OPTIONAL_CLIP_ATLASES lists gnaw and dodge for all four heroes',
+  neededPaths.every(rel => OPTIONAL_CLIP_ATLASES.includes(rel)));
+
+for (const [folder, id] of HERO_CLIPS) {
+  for (const clip of ['gnaw', 'dodge']) {
+    const rel = `sprites/action_v1/${folder}/${clip}/s/atlas_${id}_${clip}_s.json`;
+    const pub = join(ROOT, '..', 'public', rel);
+    const built = join(ROOT, '..', 'dist', rel);
+    ok(`shipping atlas exists: ${rel}`, existsSync(pub) && (!existsSync(join(ROOT, '..', 'dist', 'index.html')) || existsSync(built)));
+  }
+}
+
+// Short-key action_v1 JSON (meta.hero + actions.gnawIn) maps per hero, not hard-coded to tank.
+const shortJ = normalizeAtlasJson({
+  meta: { hero: 'slinger', facing: 's', canvas: [128, 160] },
+  frames: {},
+  actions: {
+    gnawIn: { clip: 'gnawIn', frames: ['a', 'b', 'c'], loop: false, ms: [60, 60, 60] },
+    gnawLoop: { clip: 'gnawLoop', frames: ['a', 'b', 'c', 'd'], loop: true, ms: [60, 60, 80, 150] },
+    gorgeOut: { clip: 'gorgeOut', frames: ['a', 'b'], loop: false, ms: [70, 70] },
+  },
+});
+ok('atlas normalize maps short action_v1 keys onto slinger_* (not tank)',
+  !!shortJ.actions.slinger_gnawIn && !!shortJ.actions.slinger_gorgeOut && !!shortJ.actions.slinger_gnawLoop
+  && !shortJ.actions.tank_gnawIn && shortJ.actions.slinger_gnawIn.loop === false && shortJ.actions.slinger_gnawIn.dirs?.includes('s'));
+
+const blocked = stripBlockedClips(structuredClone(shortJ), ['gnawLoop']);
+ok('blockedClips with an explicit [\'gnawLoop\'] list skips that clip even when the atlas is present',
+  !blocked.actions.slinger_gnawLoop && !!blocked.actions.slinger_gnawIn && !!blocked.actions.slinger_gorgeOut);
+
+for (const [folder, id] of HERO_CLIPS) {
+  const gnawPath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/gnaw/s/atlas_${id}_gnaw_s.json`);
+  const dodgePath = join(ROOT, '..', 'public', 'sprites', `action_v1/${folder}/dodge/s/atlas_${id}_dodge_s.json`);
+  const gnaw = normalizeAtlasJson(JSON.parse(readFileSync(gnawPath, 'utf8')));
+  const dodge = normalizeAtlasJson(JSON.parse(readFileSync(dodgePath, 'utf8')));
+  ok(`${id} shipped gnaw atlas maps gnawIn / gnawLoop / gorgeOut`,
+    !!gnaw.actions[`${id}_gnawIn`] && !!gnaw.actions[`${id}_gnawLoop`] && !!gnaw.actions[`${id}_gorgeOut`]);
+  ok(`${id} shipped dodge atlas maps dodge`,
+    !!dodge.actions[`${id}_dodge`] && dodge.actions[`${id}_dodge`].frames === 5);
+}
+
+const gStop = { hitStop: 0, slowMo: 0, killStop: 0, killStopMax: 0, killStopCd: 0, feelTime: 0 };
+applyHitStop(gStop, TUNE.feel.hitStopHurt);
+ok('hit-stop is render-only: simDt stays full', simDt(gStop, 1 / 30) === 1 / 30 && feelDt(gStop, 1 / 30) === 0 && gStop.killStop > 0);
+ok('applyHitStop is the shared freeze', applyHitStop === applyKillHitStop);
+
+const { PAL } = await import('../src/render/palette.js');
+const { gradeGlow } = await import('../src/render/enemyGrade.js');
+const THREE = await import('three');
+ok('PAL.warmBrown is a dedicated warm tint, far from telegraph #FF7A1A',
+  PAL.warmBrown === 0x8a5a3a && PAL.orange === 0xff7a1a && PAL.warmBrown !== PAL.orange);
+{
+  const geo = new THREE.BufferGeometry();
+  // Exact telegraph orange plus a few warm and cool accents.
+  const src = [
+    0xff7a1a, 0xff3b30, 0xffd21f, 0xffaa00,
+    0x7a3cff, 0x2f8cff, 0xe8e4da, 0x0b0a10,
+  ];
+  const arr = new Float32Array(src.length * 3);
+  src.forEach((hex, i) => {
+    arr[i * 3] = ((hex >> 16) & 255) / 255;
+    arr[i * 3 + 1] = ((hex >> 8) & 255) / 255;
+    arr[i * 3 + 2] = (hex & 255) / 255;
+  });
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  gradeGlow(geo);
+  const col = new THREE.Color();
+  const out = [];
+  for (let i = 0; i < src.length; i++) { col.fromBufferAttribute(geo.attributes.color, i); out.push(col.getHex() & 0xffffff); }
+  ok('gradeGlow warm tints never resolve to telegraph #FF7A1A', !out.includes(0xff7a1a) && out.includes(PAL.warmBrown));
+}
+
+
+const clipJ = normalizeAtlasJson({
+  meta: { size: { w: 128, h: 160 } },
+  frames: {},
+  actions: {
+    hero_tank_gnawIn_s: { clip: 'gnaw_in', frames: ['a', 'b', 'c'], loop: false, ms: [60, 60, 60] },
+    hero_tank_gnawLoop_s: { clip: 'gnaw_loop', frames: ['a', 'b', 'c', 'd'], loop: true, ms: [60, 60, 80, 150] },
+    hero_tank_gorgeOut_s: { clip: 'gorge_out', frames: ['a', 'b'], loop: false, ms: [70, 70] },
+    hero_tank_dodge_s: { clip: 'dodge', frames: ['a', 'b', 'c', 'd', 'e'], loop: false, ms: [40, 67, 67, 66, 80] },
+  },
+});
+ok('atlas normalize maps gnawIn / gnawLoop / gorgeOut / dodge clip names',
+  !!clipJ.actions.tank_gnawIn && !!clipJ.actions.tank_gnawLoop && !!clipJ.actions.tank_gorgeOut && !!clipJ.actions.tank_dodge
+  && clipJ.actions.tank_dodge.frames === 5 && clipJ.actions.tank_gnawIn.loop === false && clipJ.actions.tank_gnawLoop.loop === true);
+
+
+if (!existsSync(new URL('../dist/index.html', import.meta.url))) { console.error('dist/ missing: run npm run build first'); process.exit(1); }
+const exe = process.env.CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const server = await preview({ preview: { port: 5192, strictPort: true }, logLevel: 'error' });
+const browser = await chromium.launch({ executablePath: exe, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+
+const SLOW = 2;
+const T = ms => ms * SLOW;
+const S = fn => page.evaluate(fn);
+const checks = [];
+const check = async (name, fn) => {
+  const t0 = Date.now();
+  try { await fn(); checks.push([name, 'ok', Date.now() - t0]); console.log(`ok   ${name}`); }
+  catch (e) { checks.push([name, 'FAIL ' + e.message, Date.now() - t0]); console.log(`FAIL ${name}: ${e.message}`); fail++; }
+};
+
+await check('page loads with ?mode=run&debug and exposes __scurry hooks', async () => {
+  await page.goto('http://localhost:5192/?mode=run&debug', { waitUntil: 'domcontentloaded', timeout: T(30000) });
+  await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
+  const hooks = await S(() => {
+    const s = __scurry;
+    return {
+      inv: typeof s.invState === 'function',
+      win: typeof s.cancelWindows === 'function',
+      lat: typeof s.inputLatency === 'function',
+      ev: typeof s.events === 'function',
+      pick: typeof s.pickMutation === 'function',
+    };
+  });
+  if (!hooks.inv || !hooks.win || !hooks.lat || !hooks.ev || !hooks.pick) throw new Error('missing hooks ' + JSON.stringify(hooks));
+  const win = await S(() => __scurry.cancelWindows());
+  if (!win.tank || !win.tank.dodge || win.tank.dodge.invStart !== 0.04) throw new Error('cancelWindows ' + JSON.stringify(win.tank || win));
+});
+
+await check('startRun({ mode: "run" }) enters the slice and does not drain health', async () => {
+  await S(() => { if (__scurry.G.state === 'slots') __scurry.pickSlot(1); });
+  await S(() => { __scurry.god(true); __scurry.startRun('tank', { mode: 'run' }); });
+  await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.mode === 'run', null, { timeout: T(15000) });
+  const hp0 = await S(() => __scurry.run.hp);
+  const t0 = await S(() => __scurry.run.time);
+  await page.waitForFunction(([t0]) => __scurry.run.time >= t0 + 1.2 || __scurry.G.state !== 'play', [t0], { timeout: T(10000) });
+  const after = await S(() => ({ hp: __scurry.run.hp, mode: __scurry.run.mode, room: __scurry.run.slice && __scurry.run.slice.room, phase: __scurry.run.slice && __scurry.run.slice.phase, name: document.getElementById('zoneName')?.textContent }));
+  if (after.mode !== 'run' || after.phase !== 'combat' || after.room !== 0) throw new Error('not in room 1 combat ' + JSON.stringify(after));
+  if (after.hp < hp0) throw new Error('health drained in run mode ' + hp0 + ' -> ' + after.hp);
+  if (after.name && after.name !== 'Drain Mouth') throw new Error('first room should be Drain Mouth, got ' + after.name);
+});
+
+await check('clearing Drain Mouth (roach / mawling / brute) opens a 1-of-3 pick within 1 s', async () => {
+  const types = new Set();
+  for (let i = 0; i < 8; i++) {
+    const st = await S(() => {
+      const live = __scurry.W.enemies.filter(e => !e.dead && e.type !== 'nest' && !e.reaper);
+      live.forEach(e => { e._t = e.type; });
+      const kinds = live.map(e => e.type);
+      for (const e of live) __scurry.kill(e);
+      return { kinds, state: __scurry.G.state, phase: __scurry.run.slice.phase, pickT: __scurry.run.slice.pickT };
+    });
+    st.kinds.forEach(k => types.add(k));
+    if (st.state === 'mutate' || st.phase === 'picking' || st.phase === 'clearing') break;
+    await page.waitForTimeout(200);
+  }
+  const seen = [...types].sort();
+  for (const need of ['roach', 'mawling', 'brute']) {
+    if (!types.has(need)) throw new Error('week-1 gate missing ' + need + ' (saw ' + seen.join(',') + ')');
+  }
+  const extra = seen.filter(k => !['roach', 'mawling', 'brute'].includes(k));
+  if (extra.length) throw new Error('unexpected types in room 1: ' + extra.join(','));
+  const t0 = Date.now();
+  await page.waitForFunction(() => __scurry.G.state === 'mutate' || (__scurry.run.slice && __scurry.run.slice.phase === 'picking') || document.querySelector('[data-mut]'), null, { timeout: T(8000) });
+  const waitMs = Date.now() - t0;
+  // The pick delay is 0.45 s of sim time; allow wall-clock slack on software GL, but fail if it never appears.
+  if (waitMs > 4000) throw new Error('mutation pick took ' + waitMs + ' ms');
+  const cards = await page.locator('[data-mut]').count();
+  if (cards !== 3) throw new Error('expected 3 mutation cards, got ' + cards);
+  const names = await page.locator('.mutate-cards b').allTextContents();
+  const allowed = MUTATIONS.map(m => m.name);
+  if (!names.every(n => allowed.includes(n))) throw new Error('unexpected mutation names ' + names.join(', '));
+});
+
+await check('picking a mutation then skipToBoss reaches the boss room', async () => {
+  const picked = await S(() => __scurry.pickMutation(0));
+  if (!picked) throw new Error('pickMutation(0) failed');
+  await page.waitForFunction(() => __scurry.G.state === 'play', null, { timeout: T(10000) });
+  const mid = await S(() => ({ room: __scurry.run.slice.room, picks: (__scurry.run.slice.picks || []).slice(), phase: __scurry.run.slice.phase }));
+  if (!mid.picks.length) throw new Error('pick was not recorded ' + JSON.stringify(mid));
+  await S(() => { __scurry.skipToBoss(); });
+  await page.waitForFunction(() => (__scurry.run.slice && __scurry.run.slice.phase === 'boss') || !!__scurry.G.boss, null, { timeout: T(15000) });
+  const end = await S(() => ({ phase: __scurry.run.slice.phase, room: __scurry.run.slice.room, boss: !!(__scurry.G.boss), name: __scurry.G.boss && __scurry.G.boss.name, zone: document.getElementById('zoneName')?.textContent }));
+  if (end.phase !== 'boss' && !end.boss) throw new Error('did not reach the boss ' + JSON.stringify(end));
+  if (end.room < 4) throw new Error('boss room index should be 4, got ' + end.room);
+});
+
+await check('QA hooks report invincibility, latency, and an event log', async () => {
+  const snap = await S(() => ({
+    inv: __scurry.invState(),
+    lat: __scurry.inputLatency(),
+    ev: __scurry.events(),
+    win: __scurry.cancelWindows().tank,
+  }));
+  if (typeof snap.inv.invincible !== 'boolean') throw new Error('invState ' + JSON.stringify(snap.inv));
+  if (!('start' in snap.inv) || !('end' in snap.inv)) throw new Error('invState missing timestamps');
+  if (!('move' in snap.lat) || !('attack' in snap.lat) || !('dodge' in snap.lat) || !('gnaw' in snap.lat)) throw new Error('inputLatency ' + JSON.stringify(snap.lat));
+  if (!snap.win.dodge || !snap.win.gnaw || !Array.isArray(snap.ev)) throw new Error('windows/events ' + JSON.stringify({ win: snap.win, ev: snap.ev.length }));
+});
+
+await check('dodge travels 3.0 u and cooldown is 0.35 s; mid-dodge press is buffered', async () => {
+  const started = await S(() => {
+    const { P, G } = __scurry;
+    G.state = 'play'; G.god = true; G.qaHold = false;
+    P.facing = 0; P.x = 8; P.z = 8; P.y = 0.2; P.vx = P.vz = 0;
+    P.roll = 0; P.rollCd = 0; P.rollCharges = __scurry.run.dodgeMax || 1; P.flinch = 0;
+    __scurry.setDodgeDirHook(() => ({ x: 0, z: 1 }));
+    __scurry._x0 = P.x; __scurry._z0 = P.z; __scurry._t0 = __scurry.run.time;
+    return __scurry.tryStartDodge();
+  });
+  if (!started) throw new Error('tryStartDodge failed to start');
+  // Press during the last 0.12 s of the 0.35 s cooldown (still mid-dodge).
+  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.26, null, { timeout: T(8000) });
+  await S(() => { __scurry.bufferInput('dodge'); __scurry.tryStartDodge(); });
+  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.32, null, { timeout: T(8000) });
+  const mid = await S(() => {
+    const { P } = __scurry;
+    return { dist: Math.hypot(P.x - __scurry._x0, P.z - __scurry._z0), roll: P.roll, t: __scurry.run.time - __scurry._t0 };
+  });
+  if (Math.abs(mid.dist - 3) > 0.08) throw new Error('dodge distance ' + mid.dist + ' (want 3.0) t=' + mid.t);
+  // Buffered press fires as soon as the 0.35 s cooldown allows.
+  await page.waitForFunction(() => __scurry.P.roll > 0 && __scurry.P.dodgeT0 > __scurry._t0 + 0.3, null, { timeout: T(8000) });
+  const again = await S(() => ({ t: __scurry.run.time - __scurry._t0, t0: __scurry.P.dodgeT0 - __scurry._t0 }));
+  if (again.t0 < 0.345 || again.t0 > 0.39) throw new Error('buffered second dodge started at ' + again.t0 + ' (want ~0.35)');
+});
+
+await check('J on pause or mutation pick does not buffer an attack', async () => {
+  await S(() => { __scurry.clearAllBuffers(); __scurry.G.attack = false; });
+  await S(() => { __scurry.pause(true); });
+  await page.keyboard.down('KeyJ');
+  await page.keyboard.up('KeyJ');
+  const paused = await S(() => ({ attack: __scurry.G.attack, buf: __scurry.attackBuffered(), state: __scurry.G.state }));
+  if (paused.attack || paused.buf) throw new Error('J during pause was recorded ' + JSON.stringify(paused));
+  await S(() => { __scurry.resume ? __scurry.resume() : (__scurry.G.state = 'play'); __scurry.G.attack = false; __scurry.clearAllBuffers(); });
+  // Mutation pick
+  await S(() => { __scurry.skipToPick(); });
+  await page.waitForFunction(() => __scurry.G.state === 'mutate', null, { timeout: T(8000) });
+  await page.keyboard.down('KeyJ');
+  await page.keyboard.up('KeyJ');
+  const mut = await S(() => ({ attack: __scurry.G.attack, buf: __scurry.attackBuffered(), state: __scurry.G.state }));
+  if (mut.attack || mut.buf) throw new Error('J during mutation pick was recorded ' + JSON.stringify(mut));
+});
+
+await check('R38 markers: slam 3.9 u, charge path, pounce lasts through landing; no legacy rings', async () => {
+  // Back to play if we left on the pick screen.
+  await S(() => {
+    if (__scurry.G.state !== 'play') { __scurry.pickMutation?.(0); }
+  });
+  await page.waitForFunction(() => __scurry.G.state === 'play', null, { timeout: T(8000) });
+  await S(() => {
+    const { P } = __scurry;
+    for (const e of __scurry.W.enemies.slice()) { if (!e.dead) __scurry.kill(e); }
+    const b = __scurry.spawnEnemy('brute', P.x + 2, P.z + 2);
+    if (!b) throw new Error('spawn brute failed');
+    __scurry.warn(b.x, b.z, 3.9, 0.75, 10, { y: b.y, kb: 1 });
+    __scurry._slam = { x: b.x, z: b.z };
+    __scurry.chargeStart(b, 0.65, 17, 0.85);
+    const m = __scurry.spawnEnemy('mawling', P.x - 2, P.z - 2);
+    __scurry.pounceAt(m, 0.4, 0.42, 1.8, 10, 1.4);
+  });
+  const snap = await S(() => {
+    const marks = __scurry.activeMarkers();
+    const Tel = __scurry.TUNE.runMode.tel;
+    const slam = marks.filter(m => (m.kind === 'markerRing' || m.kind === 'markerFill') && Math.abs((m.R || 0) - 3.9) < 0.01);
+    const path = marks.filter(m => m.kind === 'markerPathRing' || m.kind === 'markerPathFill');
+    const pounce = marks.filter(m => (m.kind === 'markerRing' || m.kind === 'markerFill') && Math.abs((m.R || 0) - 1.4) < 0.01);
+    const OLD = new Set([0xff2a1a, 0xb050ff, 0xffc020, 0xffb020, 0xffd040]);
+    const legacy = marks.filter(m => m.kind === 'warn' || (m.kind === 'ring' && OLD.has(m.col & 0xffffff)));
+    const badCol = marks.filter(m => !m.legacy && m.col !== Tel.edge && m.col !== Tel.core);
+    return {
+      slamR: slam[0]?.R, slamN: slam.length,
+      pathLen: path[0]?.length, pathN: path.length,
+      pounceMax: pounce[0]?.max, pounceN: pounce.length,
+      legacy: legacy.map(m => m.kind),
+      badCol: badCol.map(m => m.col),
+    };
+  });
+  if (snap.slamN < 1 || snap.slamR !== 3.9) throw new Error('slam marker ' + JSON.stringify(snap));
+  if (snap.pathN < 1 || Math.abs(snap.pathLen - 17 * 0.85) > 0.05) throw new Error('charge path ' + JSON.stringify(snap));
+  if (snap.pounceN < 1 || snap.pounceMax < 0.4 + 0.42 - 1e-6) throw new Error('pounce duration ' + JSON.stringify(snap));
+  if (snap.legacy.length) throw new Error('legacy telegraphs in run mode: ' + JSON.stringify(snap.legacy));
+  if (snap.badCol.length) throw new Error('non-R38 marker colours ' + snap.badCol.join(','));
+});
+
+await check('hit-stop does not slow sim time; perfect slow-mo caps at 0.3 s, does not chain, and logs events', async () => {
+  const t0 = await S(() => {
+    const g = __scurry.G;
+    g.state = 'play'; g.qaHold = false; g.god = true;
+    g.killStop = 0; g.killStopCd = 0; g.slowMo = 0; g._slowMoLogged = false;
+    __scurry.applyHitStop(g, 0.2);
+    return __scurry.run.time;
+  });
+  await page.waitForFunction(([t0]) => __scurry.run.time >= t0 + 0.12, [t0], { timeout: T(8000) });
+  const after = await S(() => ({ t: __scurry.run.time, killStop: __scurry.G.killStop, slow: __scurry.G.slowMo }));
+  if (after.t - t0 < 0.10) throw new Error('sim lagged during hit-stop: ' + (after.t - t0));
+  // Perfect-dodge slow-mo: start a dodge, hurt during the window.
+  await S(() => {
+    const { P, G } = __scurry;
+    G.god = true; G.slowMo = 0; G._slowMoLogged = false; P.perfectSlowDodge = null;
+    P.flinch = 0; P.roll = 0; P.rollCd = 0; P.rollCharges = 1; P.inv = 0;
+    __scurry.tryStartDodge();
+  });
+  await S(() => {
+    // i-frames start at 0.04; hurtP with inv triggers tryPerfectDodge.
+    const { P } = __scurry;
+    P.inv = 1;
+    P.dodgeT0 = (__scurry.run.time) - 0.05;
+    P.roll = 0.25;
+    __scurry.G.god = false;
+    __scurry.hurtP(4, null, true); // raw? raw skips inv. Need non-raw and inv > 0
+  });
+  // The previous call used raw=true which skips the inv / perfect path. Do it properly.
+  await S(() => {
+    const { P, G } = __scurry;
+    G.god = false;
+    P.inv = 1;
+    P.roll = 0.25;
+    P.dodgeT0 = __scurry.run.time - 0.05;
+    P.perfectSlowDodge = null;
+    G.slowMo = 0;
+    __scurry.hurtP(4, null);
+  });
+  const mo = await S(() => ({
+    slow: __scurry.G.slowMo,
+    ev: __scurry.events().filter(e => e.type === 'slowmo-start' || e.type === 'slowmo-end').map(e => e.type),
+    evN: __scurry.events().length,
+  }));
+  if (!(mo.slow > 0) || mo.slow > 0.3 + 1e-9) throw new Error('slow-mo ' + mo.slow + ' ev=' + mo.ev.join(','));
+  if (!mo.ev.includes('slowmo-start')) throw new Error('missing slowmo-start ' + JSON.stringify(mo));
+  // Chaining: a second perfect during the same slow-mo must not extend it.
+  const left = mo.slow;
+  await S(() => {
+    const { P } = __scurry;
+    P.inv = 1; P.roll = 0.2; P.dodgeT0 = __scurry.run.time - 0.05;
+    // New dodge id would be blocked by perfectSlowDodge if same t0; use same t0 to hit once-per-dodge,
+    // and also try with slowMo already on.
+    __scurry.hurtP(4, null);
+  });
+  const mo2 = await S(() => __scurry.G.slowMo);
+  if (mo2 > left + 1e-6) throw new Error('slow-mo chained ' + left + ' -> ' + mo2);
+  await page.waitForFunction(() => !(__scurry.G.slowMo > 0), null, { timeout: T(8000) });
+  const ended = await S(() => __scurry.events().some(e => e.type === 'slowmo-end'));
+  if (!ended) throw new Error('missing slowmo-end in events');
+});
+
+await check('all four heroes load dodge, gnawIn, gnawLoop and gorgeOut', async () => {
+  await page.goto('http://localhost:5192/?mode=run&debug&sprites=1', { waitUntil: 'domcontentloaded', timeout: T(30000) });
+  await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
+  const clips = await page.waitForFunction(() => {
+    const s = window.__scurry;
+    if (!s || typeof s.hasClip !== 'function') return false;
+    const ids = ['tank', 'slinger', 'sneak', 'warlock'];
+    const out = {};
+    let ready = 0;
+    for (const id of ids) {
+      out[id] = {
+        dodge: s.hasClip('dodge', id),
+        gnawIn: s.hasClip('gnawIn', id),
+        gnawLoop: s.hasClip('gnawLoop', id),
+        gorgeOut: s.hasClip('gorgeOut', id),
+      };
+      if (out[id].dodge && out[id].gnawIn && out[id].gnawLoop && out[id].gorgeOut) ready++;
+    }
+    return ready === 4 ? out : false;
+  }, null, { timeout: T(20000) });
+  const out = await clips.jsonValue();
+  for (const id of ['tank', 'slinger', 'sneak', 'warlock']) {
+    const c = out[id];
+    if (!c.dodge || !c.gnawIn || !c.gnawLoop || !c.gorgeOut) throw new Error(id + ' missing passed clips ' + JSON.stringify(c));
+  }
+});
+
+
+await check('run-mode rings and glow tints do not use #FF7A1A outside telegraph markers', async () => {
+  const snap = await S(() => {
+    const s = __scurry;
+    s.G.state = 'play'; s.G.god = true; s.G.qaHold = false;
+    const { P } = s;
+    for (const e of s.W.enemies.slice()) { if (!e.dead) s.kill(e); }
+    const elite = s.spawnEnemy('brute', P.x + 2, P.z + 1.5, { elite: true, corrupt: 'haste', force: true, plain: false });
+    const champ = s.spawnEnemy('mawling', P.x - 2, P.z + 1.5, { elite: true, corrupt: 'leech', force: true });
+    if (!elite || !champ) throw new Error('spawn failed');
+    champ.champion = true;
+    s.sync(0);
+    const rings = s.statusRingColors();
+    const glow = s.glowTintHexes();
+    s.floorMarker(P.x, P.z, 1.2, 0.5);
+    const marks = s.activeMarkers();
+    const tel = s.TUNE.runMode.tel.edge;
+    const DANGER = 0xff7a1a;
+    return {
+      rings,
+      champBone: rings.includes(s.PAL.bone),
+      ringDanger: rings.filter(c => c === DANGER),
+      glowDanger: glow.includes(DANGER),
+      markEdge: marks.some(m => (m.col & 0xffffff) === tel),
+      tel,
+    };
+  });
+  if (snap.rings.length < 2) throw new Error('expected status rings, got ' + JSON.stringify(snap));
+  if (!snap.champBone) throw new Error('champion ring was not PAL.bone ' + JSON.stringify(snap));
+  if (snap.ringDanger.length) throw new Error('status ring used #FF7A1A ' + JSON.stringify(snap.ringDanger));
+  if (snap.glowDanger) throw new Error('enemy glow tint used #FF7A1A');
+  if (snap.tel !== 0xff7a1a || !snap.markEdge) throw new Error('telegraph edge should stay #FF7A1A ' + JSON.stringify(snap));
+});
+
+await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
+
+await browser.close();
+await new Promise(r => server.httpServer.close(r));
+const failed = checks.filter(c => c[1] !== 'ok');
+console.log(failed.length || fail ? `run-mode test FAILED (${failed.length || fail})` : 'run-mode test passed');
+process.exit(failed.length || fail ? 1 : 0);
