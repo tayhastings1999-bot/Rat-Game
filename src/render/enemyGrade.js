@@ -1,13 +1,13 @@
 // Enemy colour grade (art bible §3/§4, review of PR #4). Enemies never use player hues:
 // bodies collapse to ONE desaturated dark tone (keeping each model's light/dark detail),
 // ~20% darker than before; glowing accents (eyes, mouths, lights) become Enemy Purple or
-// Hazard Orange only. Teeth/bone and near-black details are left alone.
+// warm brown only. Teeth/bone and near-black details are left alone.
 import * as THREE from 'three';
 import { PAL } from './palette.js';
 import { TUNE } from '../tuning.js';
 
 const c = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 };
-const TONE = new THREE.Color(), PURPLE = new THREE.Color(PAL.purple), ORANGE = new THREE.Color(PAL.orange), BONE = new THREE.Color(PAL.bone);
+const TONE = new THREE.Color(), PURPLE = new THREE.Color(PAL.purple), WARM = new THREE.Color(PAL.warmBrown), BONE = new THREE.Color(PAL.bone);
 const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 function eachColor(geo, fn) {
@@ -27,13 +27,13 @@ export function gradeBody(geo) {
     col.copy(TONE).multiplyScalar(A.enemyDark * (0.55 + 1.6 * Math.sqrt(L)));
   });
 }
-/** Glow: warm hues (red/orange/yellow) -> Hazard Orange, everything else -> Enemy Purple. */
+/** Glow: warm hues (red/orange/yellow) -> warm brown, everything else -> Enemy Purple. */
 export function gradeGlow(geo) {
   eachColor(geo, col => {
     col.getHSL(hsl);
     if (hsl.s < 0.25) { if (hsl.l > 0.6) col.copy(BONE); return; } // bone teeth, black pupils
     const warm = hsl.h < 0.17 || hsl.h > 0.92;
     const dim = Math.min(1, lum(col) * 3 + 0.35);
-    col.copy(warm ? ORANGE : PURPLE).multiplyScalar(dim);
+    col.copy(warm ? WARM : PURPLE).multiplyScalar(dim);
   });
 }

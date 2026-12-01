@@ -87,6 +87,33 @@ applyHitStop(gStop, TUNE.feel.hitStopHurt);
 ok('hit-stop is render-only: simDt stays full', simDt(gStop, 1 / 30) === 1 / 30 && feelDt(gStop, 1 / 30) === 0 && gStop.killStop > 0);
 ok('applyHitStop is the shared freeze', applyHitStop === applyKillHitStop);
 
+const { PAL } = await import('../src/render/palette.js');
+const { gradeGlow } = await import('../src/render/enemyGrade.js');
+const THREE = await import('three');
+ok('PAL.warmBrown is a dedicated warm tint, far from telegraph #FF7A1A',
+  PAL.warmBrown === 0x8a5a3a && PAL.orange === 0xff7a1a && PAL.warmBrown !== PAL.orange);
+{
+  const geo = new THREE.BufferGeometry();
+  // Exact telegraph orange plus a few warm and cool accents.
+  const src = [
+    0xff7a1a, 0xff3b30, 0xffd21f, 0xffaa00,
+    0x7a3cff, 0x2f8cff, 0xe8e4da, 0x0b0a10,
+  ];
+  const arr = new Float32Array(src.length * 3);
+  src.forEach((hex, i) => {
+    arr[i * 3] = ((hex >> 16) & 255) / 255;
+    arr[i * 3 + 1] = ((hex >> 8) & 255) / 255;
+    arr[i * 3 + 2] = (hex & 255) / 255;
+  });
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  gradeGlow(geo);
+  const col = new THREE.Color();
+  const out = [];
+  for (let i = 0; i < src.length; i++) { col.fromBufferAttribute(geo.attributes.color, i); out.push(col.getHex() & 0xffffff); }
+  ok('gradeGlow warm tints never resolve to telegraph #FF7A1A', !out.includes(0xff7a1a) && out.includes(PAL.warmBrown));
+}
+
+
 const clipJ = normalizeAtlasJson({
   meta: { size: { w: 128, h: 160 } },
   frames: {},
@@ -380,6 +407,40 @@ await check('all four heroes load dodge, gnawIn, gnawLoop and gorgeOut', async (
     const c = out[id];
     if (!c.dodge || !c.gnawIn || !c.gnawLoop || !c.gorgeOut) throw new Error(id + ' missing passed clips ' + JSON.stringify(c));
   }
+});
+
+
+await check('run-mode rings and glow tints do not use #FF7A1A outside telegraph markers', async () => {
+  const snap = await S(() => {
+    const s = __scurry;
+    s.G.state = 'play'; s.G.god = true; s.G.qaHold = false;
+    const { P } = s;
+    for (const e of s.W.enemies.slice()) { if (!e.dead) s.kill(e); }
+    const elite = s.spawnEnemy('brute', P.x + 2, P.z + 1.5, { elite: true, corrupt: 'haste', force: true, plain: false });
+    const champ = s.spawnEnemy('mawling', P.x - 2, P.z + 1.5, { elite: true, corrupt: 'leech', force: true });
+    if (!elite || !champ) throw new Error('spawn failed');
+    champ.champion = true;
+    s.sync(0);
+    const rings = s.statusRingColors();
+    const glow = s.glowTintHexes();
+    s.floorMarker(P.x, P.z, 1.2, 0.5);
+    const marks = s.activeMarkers();
+    const tel = s.TUNE.runMode.tel.edge;
+    const DANGER = 0xff7a1a;
+    return {
+      rings,
+      champBone: rings.includes(s.PAL.bone),
+      ringDanger: rings.filter(c => c === DANGER),
+      glowDanger: glow.includes(DANGER),
+      markEdge: marks.some(m => (m.col & 0xffffff) === tel),
+      tel,
+    };
+  });
+  if (snap.rings.length < 2) throw new Error('expected status rings, got ' + JSON.stringify(snap));
+  if (!snap.champBone) throw new Error('champion ring was not PAL.bone ' + JSON.stringify(snap));
+  if (snap.ringDanger.length) throw new Error('status ring used #FF7A1A ' + JSON.stringify(snap.ringDanger));
+  if (snap.glowDanger) throw new Error('enemy glow tint used #FF7A1A');
+  if (snap.tel !== 0xff7a1a || !snap.markEdge) throw new Error('telegraph edge should stay #FF7A1A ' + JSON.stringify(snap));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });

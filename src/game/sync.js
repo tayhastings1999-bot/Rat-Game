@@ -18,6 +18,7 @@ import { fadeU } from '../render/fade.js';
 import { syncTurboFx } from './turbo.js';
 import { coopAnimate, coopFrame } from './coop.js';
 import { TUNE } from '../tuning.js';
+import { PAL } from '../render/palette.js';
 import { CORRUPT } from '../data/items.js';
 import { isSewer } from '../data/world.js';
 import { blob, ratExtras } from '../entities/rat.js';
@@ -136,7 +137,7 @@ export function sync(dt) {
       dummy.scale.setScalar(e.r * (e.champion ? 2.6 : 1.8) * (1 + 0.08 * Math.sin(G.time * 8 + e.ph)));
       dummy.updateMatrix();
       ringIM.setMatrixAt(rings, dummy.matrix);
-      ringIM.setColorAt(rings, e.hexT > 0 ? tmpC.setHex(0xc070ff) : e.champion ? tmpC.setHex(0xff7a1a) : e.corrupt ? corruptCol[e.corrupt] : tmpC.setHex(0x7a3cff));
+      ringIM.setColorAt(rings, e.hexT > 0 ? tmpC.setHex(0xc070ff) : e.champion ? tmpC.setHex(PAL.bone) : e.corrupt ? corruptCol[e.corrupt] : tmpC.setHex(0x7a3cff));
       rings++;
     }
   }
