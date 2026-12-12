@@ -51,3 +51,18 @@ The old costs let a player buy the whole shop in about 2 runs; the new costs tak
 - **Mutations:** acidBolt 65%, bloatBurst 62%, bloodthirst 52%, iceSkid 48%, shatter 45%, redRush 40%, coldSnap 36%, rottenFeast 29%.
 - **Doors:** heal 43%, mutation 39%, frenzy 45%, elite 40%, cheese 45%. No door dominates.
 - **Classes:** tank 70%, slinger 50%, warlock 30%, sneak 10%. Sneak is weak in run mode. That's a class balance issue for milestone 3.
+
+## Class balance (milestone 3, Dec 12 2026)
+Run mode now gives each class a small kit, in `TUNE.runMode.kit` (read in `stats.js derive()` only when `run.mode === 'run'`). Campaign stats are unchanged, and enemies weren't nerfed globally.
+
+| Class | Kit (HP × / damage × / damage taken × / + melee leech) | Clear before | Clear after |
+|---|---|---|---|
+| Tank | 0.9 / 1 / 1.08 / 0 | 70% | 50% (6/12) |
+| Slinger | 1.2 / 1.1 / 1 / 0 | 50% | 38% (9/24) |
+| Warlock | 1.08 / 1 / 1 / 0 | 30% | 50% (12/24) |
+| Sneak | 1.45 / 1.2 / 0.85 / 0.3 | 10% | 33% (8/24) |
+
+Expert bot, 12 runs per class per batch (`CLS=<class> PORT=<port> npm run autoplay -- 12 expert`; batches run in parallel). The "before" column predates the straggler-clock fix. Overall: **42% (35/84)**, with every class between 30% and 55%. With 12–24 runs per class the margin is about ±12 points, so a 10-point gap between classes is still noise.
+
+Tank went 25% → 54% → 50% across kits 0.85/1.1 → 0.95/1.05 → 0.9/1.08. Its clear rate is very sensitive to HP. Sneak needed the most help: its melee range forces it to trade hits, so it gets bulk, damage and leech rather than more speed.
+

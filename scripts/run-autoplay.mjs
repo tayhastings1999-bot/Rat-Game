@@ -8,20 +8,21 @@ import { writeFileSync } from 'node:fs';
 
 const N = +(process.argv[2] || 20), PROFILE = process.argv[3] || 'expert', OUT = process.argv[4] || '';
 const CAP = +(process.env.RUN_CAP || 1500); // sim seconds per run before we call it a timeout
-const server = await preview({ preview: { port: 5197, strictPort: true }, logLevel: 'error' });
+const PORT = +(process.env.PORT || 5197), CLS = (process.env.CLS || 'tank,slinger,sneak,warlock').split(',');
+const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-await page.goto('http://localhost:5197/?mode=run&debug', { waitUntil: 'domcontentloaded' });
+await page.goto(`http://localhost:${PORT}/?mode=run&debug`, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__scurry);
 await page.evaluate(() => { if (__scurry.G.state === 'slots') __scurry.pickSlot(1); __scurry.runMeta.reset(); });
 
 const runs = [];
 for (let i = 0; i < N; i++) {
-  const cls = ['tank', 'slinger', 'sneak', 'warlock'][i % 4];
+  const cls = CLS[i % CLS.length];
   // A fresh page per run: no state leaks from the last run's bot or summary screen.
-  await page.goto('http://localhost:5197/?mode=run&debug', { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${PORT}/?mode=run&debug`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__scurry);
   await page.evaluate(() => { if (__scurry.G.state === 'slots') __scurry.pickSlot(1); __scurry.runMeta.reset(); });
   const res = await page.evaluate(async ({ cls, PROFILE, CAP }) => {

@@ -23,15 +23,17 @@ export function derive(k) {
   // Legendary gear (data/runes.js GEAR), once owned by this burrow: a stat point and a small multiplier.
   const L = meta.gear && meta.gear[k] && GEAR[k], m = (L && L.mul) || {};
   if (L) c = { ...c, [L.stat]: soft(c[L.stat] + L.add) };
+  // Run mode (Bite, Mutate, Escape) evens the four classes out with a per-class kit (TUNE.runMode.kit).
+  const K = (run.mode === 'run' && TUNE.runMode.kit && TUNE.runMode.kit[k]) || {};
   return {
-    maxHp: Math.round((c0.hp + (g ? g.hp : 0)) * (m.maxHp || 1)),
+    maxHp: Math.round((c0.hp + (g ? g.hp : 0)) * (m.maxHp || 1) * (K.hp || 1)),
     speed: S.spdBase + S.spdPer * c.spd,
-    primMul: (S.strBase + S.strPer * c.str) * (m.dmg || 1),
-    magMul: (S.magBase + S.magPer * c.mag) * (m.dmg || 1),
-    taken: Math.max(TUNE.balance.armFloor, 1 - S.armPer * c.arm),
+    primMul: (S.strBase + S.strPer * c.str) * (m.dmg || 1) * (K.dmg || 1),
+    magMul: (S.magBase + S.magPer * c.mag) * (m.dmg || 1) * (K.dmg || 1),
+    taken: Math.max(TUNE.balance.armFloor, 1 - S.armPer * c.arm) * (K.taken || 1),
     cd: Math.max(0.5, S.rateBase - S.ratePer * c.spd),
     turboGain: S.gainBase + S.gainPer * c.mag,
-    meleeLeech: c.leech || 0,
+    meleeLeech: (c.leech || 0) + (K.leech || 0),
   };
 }
 

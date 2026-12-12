@@ -509,6 +509,14 @@ export const TUNE = {
     clearHeal: 0.25, // share of max HP healed on every room clear
     // Enemy hit reactions (runMode.js hitReact): squash spring kick; heavy hit = share of max HP or TUNE.feel.hitStopDmg.
     react: { squash: 6, heavyFrac: 0.3, flashHeavy: 0.2, stagger: 0.35, heavyKb: 5, deathPuff: 6, deathBlood: 6 },
+    // Per-class kit in run mode only (stats.js derive): hp / dmg / taken multipliers, + melee leech.
+    // Tuned with scripts/run-autoplay.mjs so every class clears ~30–55% (docs/BALANCE_M2.md).
+    kit: {
+      tank: { hp: 0.9, taken: 1.08 },
+      slinger: { hp: 1.2, dmg: 1.1 },
+      warlock: { hp: 1.08 },
+      sneak: { hp: 1.45, dmg: 1.2, taken: 0.85, leech: 0.3 },
+    },
     straggle: 15, // seconds without a hit before a last-wave straggler is put back near the rat
     waveCarry: 1, // the next wave spawns when this many enemies (or fewer) are left…
     waveGap: 0.6, // …and at least this long after the last wave landed
