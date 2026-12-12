@@ -50,10 +50,11 @@ const corruptCol = {};
 for (const k in CORRUPT) corruptCol[k] = new THREE.Color(CORRUPT[k].col);
 
 // Telegraph tints stay on the enemy hues (orange/purple/lime), never player red/blue/yellow/green.
-const TK_RGB = { melee: [2.6, 1.15, 0.3], shot: [1.6, 0.8, 2.8], area: [2.6, 1.5, 0.25], heal: [1.5, 2.3, 0.35] };
+const TK_RGB = { melee: [2.6, 1.15, 0.3], shot: [1.6, 0.8, 2.8], area: [2.6, 1.5, 0.25], heal: TUNE.runMode.healGlow.rgb };
 function mobColor(e) {
   const t = G.time;
   if (e.flash > 0) return tmpC.setScalar(3.5);
+  if (e.healT > 0) { const g = TUNE.runMode.healGlow.rgb, f = 0.75 + 0.25 * Math.sin(t * 24); return tmpC.setRGB(g[0] * f, g[1] * f, g[2] * f); } // Rot Priest heal
   if (e.thief || e.robber) return tmpC.setRGB(2.2, 1.2, 0.3);
   if (e.scab) return tmpC.setRGB(1.5, 0.6, 1.8);
   if (e.disguise) return P.scent ? tmpC.setRGB(2.3, 1.05, 0.3) : tmpC.setScalar(1);
@@ -117,6 +118,7 @@ export function sync(dt) {
       e.mesh.rotation.set((e.pitch || 0) + coil * 0.08 + Math.cos(rel) * fl * 0.12, e.ang, (e.roll || 0) + (e.lean || 0) * 0.4 - Math.sin(rel) * fl * 0.12);
       const em = e.invuln > 0 ? 0.4 + 0.3 * Math.sin(G.time * 30) : e.flash > 0 ? 0.5 : (e.st === 'wind' || e.tel > 0 || e.wind > 0) ? 0.3 + 0.2 * Math.sin(G.time * 40) : e.pred && e.mode === 'hunt' ? 0.12 : 0;
       if (e.brain && (e.brain.exposed > 0 || e.brain.stagger > 0)) e.mesh.material.emissive.setRGB(0.45 + 0.25 * Math.sin(G.time * 16), 0.35, 0.05);
+      else if (e.healT > 0) { const g = TUNE.runMode.healGlow.rgb; e.mesh.material.emissive.setRGB(g[0] * 0.3, g[1] * 0.3, g[2] * 0.3); }
       else if (e.st === 'wind' || e.tel > 0 || e.wind > 0) { const c = TK_RGB[e.tk] || TK_RGB.melee; e.mesh.material.emissive.setRGB(c[0] * em * 0.5, c[1] * em * 0.5, c[2] * em * 0.5); }
       else e.mesh.material.emissive.setScalar(em);
       continue;

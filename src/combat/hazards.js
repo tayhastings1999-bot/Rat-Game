@@ -4,7 +4,9 @@ import { keep } from '../core/util.js';
 import { G, P, W, run } from '../core/state.js';
 import { scene } from '../render/renderer.js';
 import { flameTex } from '../render/textures.js';
-import { fx, boom, floorMarker } from '../fx/fx.js';
+import { fx, boom, floorMarker, tickMarkers, attackerState } from '../fx/fx.js';
+import { logAttack } from '../qa/atkLog.js';
+import { TUNE } from '../tuning.js';
 import { floorY } from '../world/grid.js';
 import { hit, hurtP } from './combat.js';
 
@@ -29,20 +31,29 @@ export function warn(x, z, R, t, dmg, o = {}) {
   const y = o.y ?? floorY(x, z);
   if (run.mode === 'run') {
     // R38 only: outline equals the damage radius. No red/yellow/purple rings.
-    floorMarker(x, y, z, R, t);
+    floorMarker(x, y, z, R, t, { own: o.own });
   } else {
     fx('warn', x, y, z, R, o.col || 0xffb020, t, 0, 0.5);
     fx('ring', x, y, z, R, o.col || 0xffd040, t, 0, 0.9);
   }
-  W.hazQ.push({ x, y, z, R, t, dmg, o });
+  W.hazQ.push({ x, y, z, R, t, t0: t, dmg, o });
 }
 
 export function tickHaz(dt) {
   P.slowT = (P.slowT || 0) - dt;
+  tickMarkers(dt); // run-mode telegraphs advance on sim time, with the hazards they mark
   for (const h of W.hazQ) {
+    // An attacker that is staggered / frozen mid-wind-up pauses its hit and its marker together; one that dies cancels both (P46-6).
+    const as = run.mode === 'run' ? attackerState(h.o.own) : 0;
+    if (as === 2) { h.done = true; continue; }
+    if (as === 1) continue;
     h.t -= dt;
     if (h.t > 0) continue;
     h.done = true;
+    if (run.mode === 'run') {
+      const own = h.o.own, Tel = TUNE.runMode.tel;
+      logAttack('area', h.x, h.z, h.R, { who: own?.type ?? h.o.tag ?? null, boss: !!own?.boss, wind: h.t0, min: h.o.min ?? (own ? (own.boss ? Tel.boss : own.heavy || own.type === 'brute' ? Tel.heavy : Tel.light) : null) });
+    }
     if (h.dmg && Math.hypot(P.x - h.x, P.z - h.z) < h.R && Math.abs(P.y - h.y) < (h.o.tall || 2.6)) {
       hurtP(h.dmg, h.o.kb ? { x: h.x, z: h.z } : null);
       if (h.o.slow) P.slowT = 1.4;

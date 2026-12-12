@@ -38,13 +38,52 @@ export function fx(kind, x, y, z, R, col, life, ang = 0, op = 0.8) {
   return f;
 }
 
+const isMarker = k => k === 'markerRing' || k === 'markerFill' || k === 'markerPathRing' || k === 'markerPathFill';
+
+/**
+ * Marker lifetime (shared by every run-mode telegraph, R38). A marker lives t (the wind-up) plus
+ * TUNE.runMode.tel.landHold, so it is still on screen on the frame the damage resolves. The fill grows
+ * across t only. Markers tick on SIM time (tickMarkers, called from tickHaz), and a marker bound to an
+ * attacker ('own') freezes while that attacker is staggered or frozen mid-attack and is dropped if the
+ * attacker dies before the hit lands.
+ */
+function bindMarker(f, t, o) {
+  f.grow = Math.max(0.001, t);
+  f.own = o.own || null;
+  f.life = f.max = t + (o.hold ?? TUNE.runMode.tel.landHold);
+  return f;
+}
+
+/** 0 = running, 1 = attacker staggered / frozen mid-attack (timers paused), 2 = attacker gone (cancel). */
+export function attackerState(own) {
+  if (!own) return 0;
+  if (own.dead && (own.st === 'wind' || own.st === 'leap' || own.st === 'charge' || own.wind > 0)) return 2;
+  const busy = (own.st && own.st !== 'move') || own.gulp > 0; // winding up, leaping, charging, swooping or gulping
+  if (!busy) return 0;
+  if (own.stun > 0 && (own.ai || own.boss)) return 1; // staggered or frozen: its attack timers stand still, so do its markers
+  if (own.boss && (own.invuln > 0 || own.brain?.stagger > 0)) return 1;
+  return 0;
+}
+
 /** Act 1 telegraph: 2 px-ish #FF7A1A outline at full size, #FFF2DC fill growing 0–100%. */
 export function floorMarker(x, y, z, R, t, o = {}) {
   const Tel = TUNE.runMode.tel;
   const edge = o.edge ?? Tel.edge;
   const core = o.core ?? Tel.core;
-  fx('markerRing', x, y + 0.02, z, R, edge, t, 0, o.edgeOp ?? Tel.edgeOp);
-  fx('markerFill', x, y + 0.01, z, R, core, t, 0, o.fillOp ?? Tel.fillOp);
+  bindMarker(fx('markerRing', x, y + 0.02, z, R, edge, t, 0, o.edgeOp ?? Tel.edgeOp), t, o);
+  bindMarker(fx('markerFill', x, y + 0.01, z, R, core, t, 0, o.fillOp ?? Tel.fillOp), t, o);
+}
+
+/** Advance run-mode markers on sim time (see bindMarker). */
+export function tickMarkers(dt) {
+  for (const f of fxs) {
+    if (!f.on || !isMarker(f.kind)) continue;
+    const s = attackerState(f.own);
+    if (s === 2) { f.on = false; f.g.visible = false; continue; }
+    if (s === 1) continue;
+    f.life -= dt;
+    if (f.life <= 0) { f.on = false; f.g.visible = false; }
+  }
 }
 
 const pathGeo = new THREE.PlaneGeometry(1, 1);
@@ -76,8 +115,8 @@ export function floorPathMarker(x, y, z, dx, dz, length, width, t, o = {}) {
   const L = Math.hypot(dx, dz) || 1;
   const dirX = dx / L, dirZ = dz / L;
   const len = Math.max(0.01, length), w = Math.max(0.01, width);
-  placePath('markerPathRing', x, y + 0.02, z, dirX, dirZ, len, w, o.edge ?? Tel.edge, t, o.edgeOp ?? Tel.edgeOp, false);
-  placePath('markerPathFill', x, y + 0.01, z, dirX, dirZ, len, w, o.core ?? Tel.core, t, o.fillOp ?? Tel.fillOp, true);
+  bindMarker(placePath('markerPathRing', x, y + 0.02, z, dirX, dirZ, len, w, o.edge ?? Tel.edge, t, o.edgeOp ?? Tel.edgeOp, false), t, o);
+  bindMarker(placePath('markerPathFill', x, y + 0.01, z, dirX, dirZ, len, w, o.core ?? Tel.core, t, o.fillOp ?? Tel.fillOp, true), t, o);
 }
 
 /** Live R38 markers (and, if any, leftover warn/ring telegraphs) for QA hooks. */
@@ -87,9 +126,9 @@ export function activeMarkers() {
     if (!f.on) continue;
     const col = f.m?.material?.color?.getHex?.() ?? 0;
     if (f.kind === 'markerRing' || f.kind === 'markerFill') {
-      out.push({ kind: f.kind, x: f.g.position.x, y: f.g.position.y, z: f.g.position.z, R: f.R, life: f.life, max: f.max, col });
+      out.push({ kind: f.kind, x: f.g.position.x, y: f.g.position.y, z: f.g.position.z, R: f.R, life: f.life, max: f.max, grow: f.grow, own: !!f.own, col });
     } else if (f.kind === 'markerPathRing' || f.kind === 'markerPathFill') {
-      out.push({ kind: f.kind, x: f.sx, y: f.g.position.y, z: f.sz, R: f.length, length: f.length, width: f.width, dx: f.dx, dz: f.dz, life: f.life, max: f.max, col });
+      out.push({ kind: f.kind, x: f.sx, y: f.g.position.y, z: f.sz, R: f.length, length: f.length, width: f.width, dx: f.dx, dz: f.dz, life: f.life, max: f.max, grow: f.grow, own: !!f.own, col });
     } else if (f.kind === 'warn' || f.kind === 'ring') {
       out.push({ kind: f.kind, x: f.g.position.x, y: f.g.position.y, z: f.g.position.z, R: f.R, life: f.life, max: f.max, col, legacy: true });
     }
@@ -367,9 +406,9 @@ export function tickFx(dt) {
   }
   for (const f of fxs) {
     if (!f.on) continue;
-    f.life -= dt;
-    const k = 1 - f.life / f.max;
-    if (f.life <= 0) { f.on = false; f.g.visible = false; continue; }
+    const mk = isMarker(f.kind);
+    if (!mk) { f.life -= dt; if (f.life <= 0) { f.on = false; f.g.visible = false; continue; } }
+    const k = mk ? Math.min(1, Math.max(0, (f.max - f.life) / f.grow)) : 1 - f.life / f.max; // marker fill: 0..1 across the wind-up, then held full
     if (f.kind === 'markerRing') {
       f.g.scale.setScalar(f.R); // full size from the first frame
       f.m.material.opacity = f.op;

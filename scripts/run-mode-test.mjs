@@ -602,6 +602,161 @@ await check('sound pass: v4 SFX samples load, sfx voices are capped, and a hit s
   if (!(r.played > 20) || r.maxV > 40 || !(r.peak <= 1.0)) throw new Error('sfx ' + JSON.stringify(r));
 });
 
+
+// ---- P46-2..P46-11: every run-mode attack's R38 marker matches its damage radius, is alive on the damage frame (also after a stagger / freeze), and wind-ups meet the floors ----
+const ATK_SCENARIOS = [
+  ['shieldrat', 2.0, 'cone', 2.7], ['mawling', 1.2, 'bite', 1.5], ['roach', 0.7, 'bite', 0.9], ['ghoul', 1.8, 'cone', 2.8],
+  ['cat', 1.4, 'cone', 2.2], ['crow', 6, 'swoop', null], ['brute', 2.6, 'area', 3.9], ['tick', 2.2, 'pounce', null],
+];
+await check('P46 telegraphs: marker radius = damage radius, alive on the damage frame, wind-up floors met (lidbearer, crow, bites, cones, slams, pounces)', async () => {
+  await S(() => { __scurry.skipToRoom(1); });
+  await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.slice.phase === 'combat', null, { timeout: T(10000) });
+  await S(() => { __scurry.god(true); __scurry.clearAtkLog(); });
+  const seen = {};
+  for (const [type, dx, kind, R] of ATK_SCENARIOS) {
+    const got = await page.evaluate(async ([type, dx, kind]) => {
+      const s = __scurry, { P, W } = s;
+      for (const e of W.enemies) if (!e.dead && !e._qa) e.cd = 1e9; // park the room's own mobs so the room never clears
+      P.vx = P.vz = 0;
+      const e = s.spawnEnemy(type, P.x + dx, P.z, { plain: true, force: true });
+      if (!e) return { err: 'spawn ' + type };
+      e._qa = true;
+      const t0 = performance.now();
+      let hit = null;
+      while (performance.now() - t0 < 9000 && !hit) {
+        if (!e.dead && e.st === 'move' && e.cd > 0.2) e.cd = 0;
+        P.x += (0 - 0); // stand still
+        await new Promise(r => setTimeout(r, 120));
+        hit = s.atkLog().find(r => r.kind === kind && r.who === type) || null;
+      }
+      if (!e.dead) { e.hp = 0; e.dead = true; }
+      return { hit, n: s.atkLog().length };
+    }, [type, dx, kind]);
+    seen[type] = got;
+    if (got.err) throw new Error(got.err);
+    if (!got.hit) throw new Error(type + ' never produced a logged ' + kind);
+    if (R != null && Math.abs(got.hit.hitR - R) > 1e-6) throw new Error(type + ' ' + kind + ' damage radius ' + got.hit.hitR + ' != ' + R);
+  }
+  const log = await S(() => __scurry.atkLog());
+  const bad = log.filter(r => (r.path ? !r.alive : !(r.radiusOk && r.alive)) || (r.wind != null && r.min != null && r.wind < r.min - 1e-6));
+  if (bad.length) throw new Error(bad.length + '/' + log.length + ' attacks broke R38: ' + JSON.stringify(bad.slice(0, 3)));
+  const swoop = log.find(r => r.kind === 'swoop');
+  if (!swoop || swoop.hitR !== TUNE.runMode.swoop.r || !swoop.radiusOk) throw new Error('crow swoop marker ' + JSON.stringify(swoop));
+});
+
+await check('P46-6: a stagger or Frost freeze mid-wind-up pauses the marker with the wind-up (and the hit still lands on a live marker); a kill cancels it', async () => {
+  const r = await S(async () => {
+    const s = __scurry, { P, W } = s;
+    s.clearAtkLog();
+    for (const e of W.enemies) if (!e.dead && !e._qa) e.cd = 1e9;
+    const mk = e => s.activeMarkers().filter(m => m.own && (m.kind === 'markerRing') && Math.hypot(m.x - e.x, m.z - e.z) < 1.5);
+    const e = s.spawnEnemy('shieldrat', P.x + 2.0, P.z, { plain: true, force: true });
+    e._qa = true;
+    let t0 = performance.now();
+    while (performance.now() - t0 < 8000 && !(e.st === 'wind' && mk(e).length)) { if (e.st === 'move' && e.cd > 0.2) e.cd = 0; await new Promise(r => setTimeout(r, 30)); }
+    if (e.st !== 'wind') return { err: 'no wind-up' };
+    e.stun = 1.5; e.freezeT = 1.5; // a hit-reaction stagger and a Frost freeze, as sliceFreeze sets them
+    await new Promise(r => setTimeout(r, 60));
+    const a = { life: mk(e)[0]?.life, tt: e.tt };
+    await new Promise(r => setTimeout(r, 400));
+    const b = { life: mk(e)[0]?.life, tt: e.tt, stun: e.stun };
+    e.stun = 0; e.freezeT = 0;
+    t0 = performance.now();
+    while (performance.now() - t0 < 5000 && !s.atkLog().some(x => x.kind === 'cone' && x.who === 'shieldrat')) await new Promise(r => setTimeout(r, 30));
+    const hit = s.atkLog().find(x => x.kind === 'cone' && x.who === 'shieldrat');
+    if (!e.dead) { e.hp = 0; e.dead = true; }
+    // Kill mid-wind: the marker goes with the attacker.
+    const m = s.spawnEnemy('mawling', P.x + 1.2, P.z, { plain: true, force: true });
+    m._qa = true;
+    t0 = performance.now();
+    while (performance.now() - t0 < 8000 && !(m.st === 'wind' && mk(m).length)) { if (m.st === 'move' && m.cd > 0.2) m.cd = 0; await new Promise(r => setTimeout(r, 30)); }
+    const before = mk(m).length;
+    s.kill(m);
+    await new Promise(r => setTimeout(r, 150));
+    return { a, b, hit, before, after: mk(m).length };
+  });
+  if (r.err) throw new Error(r.err);
+  if (!(r.a.life > 0) || Math.abs(r.a.life - r.b.life) > 1e-6 || Math.abs(r.a.tt - r.b.tt) > 1e-6 || !(r.b.stun > 0)) throw new Error('marker did not hold with the stunned wind-up ' + JSON.stringify(r));
+  if (!r.hit || !r.hit.radiusOk || !r.hit.alive) throw new Error('post-stagger hit unmarked ' + JSON.stringify(r.hit));
+  if (!(r.before >= 1) || r.after !== 0) throw new Error('kill did not cancel the marker ' + JSON.stringify({ before: r.before, after: r.after }));
+});
+
+await check('P46-4/5/11: boss gulp marker lasts until the cone lands, burrow-emerge wind-up >= 0.8 s, boss touch shoves with no damage', async () => {
+  await S(() => { __scurry.skipToBoss(); });
+  await page.waitForFunction(() => !!__scurry.G.boss && __scurry.G.state === 'play', null, { timeout: T(15000) });
+  const r = await S(async () => {
+    const s = __scurry, { P, G, W } = s, b = G.boss;
+    s.god(true); s.clearAtkLog();
+    b.hp = b.maxHp * 0.6; // phase II: gulp and burrow are unlocked
+    let t0 = performance.now();
+    while (performance.now() - t0 < 8000 && !(b.phase >= 2 && !(b.invuln > 0))) await new Promise(r => setTimeout(r, 50));
+    const out = {};
+    for (const [id, pick] of [['gulp', x => x.kind === 'cone' && x.boss], ['burrow', x => x.kind === 'area' && x.who === 'burrow']]) {
+      b.x = P.x + 5; b.z = P.z; b.hidden = false; b.cd = 0; b.last = null; b.forceAtk = id;
+      t0 = performance.now();
+      while (performance.now() - t0 < 12000 && !s.atkLog().find(pick)) { if (b.cd > 0.2 && !b.forceAtk && b.st === 'move' && !(b.gulp > 0) && !(b.burrow > 0)) b.cd = 1e9; await new Promise(r => setTimeout(r, 50)); }
+      out[id] = s.atkLog().find(pick) || null;
+    }
+    // Touch: no damage, a shove.
+    b.cd = 1e9; b.hidden = false; b.stun = 0; b.invuln = 0; b.spd = 0; b.seq.length = 0;
+    for (const e of W.enemies) if (e !== b && !e.dead) { e.hp = 0; e.dead = true; }
+    W.hazQ.length = 0;
+    for (let i = 0; i < 40 && (b.gulp > 0 || b.burrow > 0 || b.st !== 'move'); i++) await new Promise(r => setTimeout(r, 100));
+    s.god(false);
+    P.x = b.x + b.r + 0.3; P.z = b.z; P.y = b.y; P.vx = P.vz = 0; P.invuln = 0;
+    const hp0 = s.run.hp, d0 = Math.hypot(P.x - b.x, P.z - b.z);
+    await new Promise(r => setTimeout(r, 250));
+    out.touch = { hp0, hp1: s.run.hp, d0, d1: Math.hypot(P.x - b.x, P.z - b.z), vx: P.vx, st: b.st, gulp: b.gulp, burrow: b.burrow, haz: W.hazQ.length, pud: W.puddles.length, tram: 0 };
+    s.god(true);
+    return out;
+  });
+  for (const id of ['gulp', 'burrow']) {
+    const h = r[id];
+    if (!h) throw new Error('boss ' + id + ' never resolved');
+    if (!h.radiusOk || !h.alive) throw new Error(id + ' marker not on the damage frame ' + JSON.stringify(h));
+    if (h.wind < TUNE.runMode.tel.boss - 1e-6) throw new Error(id + ' wind-up ' + h.wind + ' < 0.8');
+  }
+  if (r.gulp.hitR !== 4 + TUNE.runMode.hitSlop) throw new Error('gulp radius ' + r.gulp.hitR);
+  if (r.touch.hp1 < r.touch.hp0 || !(r.touch.d1 > r.touch.d0)) throw new Error('boss touch ' + JSON.stringify(r.touch));
+});
+
+await check('P46-7/10/11: no campaign XP level-ups or night tram in run mode; Elite Lair spoils are never common; priest heal glows the healed mob with no ring', async () => {
+  const r = await S(async () => {
+    const s = __scurry, { P, W } = s;
+    s.skipToRoom(1);
+    await new Promise(r => setTimeout(r, 500));
+    const lv = s.run.level, xp = s.run.xp;
+    s.addXP(99999);
+    const xpOk = s.run.level === lv && s.run.xp === xp;
+    const elite = s.draftRarities(true, 150).flat(), norm = s.draftRarities(false, 150).flat();
+    for (const e of W.enemies) if (!e.dead && !e._qa) e.cd = 1e9;
+    s.clearAtkLog();
+    const pr = s.spawnEnemy('priest', P.x + 6, P.z, { plain: true, force: true }); pr._qa = true;
+    const al = s.spawnEnemy('mawling', P.x + 7, P.z + 1, { plain: true, force: true }); al._qa = true; al.cd = 1e9; al.hp = al.maxHp * 0.3;
+    let t0 = performance.now(), ringDuringWind = 0, markerDuringWind = 0, glow = 0;
+    while (performance.now() - t0 < 9000 && !(al.healT > 0)) {
+      if (pr.st === 'move' && pr.cd > 0.2) pr.cd = 0;
+      if (pr.st === 'wind' && pr.tk === 'heal') {
+        const ms = s.activeMarkers();
+        ringDuringWind += ms.filter(m => m.legacy && Math.hypot(m.x - pr.x, m.z - pr.z) < 9).length;
+        markerDuringWind += ms.filter(m => !m.legacy && Math.hypot(m.x - pr.x, m.z - pr.z) < 3).length;
+      }
+      await new Promise(r => setTimeout(r, 20));
+    }
+    glow = al.healT || 0;
+    for (const e of [pr, al]) if (!e.dead) { e.hp = 0; e.dead = true; }
+    return { xpOk, tram: !!W.tram, elite, norm, ringDuringWind, markerDuringWind, glow, rgb: s.TUNE.runMode.healGlow.rgb };
+  });
+  if (!r.xpOk) throw new Error('XP still levels up in run mode');
+  if (r.tram) throw new Error('night tram still active in run mode');
+  if (r.elite.length !== 450 || r.elite.includes('common')) throw new Error('Elite Lair drew a common ' + JSON.stringify(r.elite.filter(x => x === 'common').length));
+  if (!r.norm.includes('common')) throw new Error('normal picks lost commons');
+  if (r.ringDuringWind || r.markerDuringWind) throw new Error('priest heal drew a ring or marker ' + JSON.stringify(r));
+  if (!(r.glow > 0)) throw new Error('healed mob did not glow');
+  const [R, G, B] = r.rgb;
+  if (!(B > R && G > R)) throw new Error('heal glow is not the cool non-danger family ' + JSON.stringify(r.rgb));
+});
+
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
 
 await browser.close();

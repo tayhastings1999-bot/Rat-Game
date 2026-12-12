@@ -462,8 +462,12 @@ export const TUNE = {
       light: 0.4,
       heavy: 0.5,
       boss: 0.8,
-      landHold: 0.05, // pounce marker stays this long past the leap: damage lands on the frame after it ends
+      landHold: 0.08, // every run-mode marker (marker/warn code in fx.js) stays this long past its damage frame, so it is on screen when the hit lands
     },
+    hitSlop: 0, // run-mode cone / bite / pounce-land reach beyond the drawn marker radius (R38: the outline IS the damage radius)
+    swoop: { r: 1.5 }, // crow swoop: marker radius = damage radius, drawn where the pass lands (path is locked at wind-up start)
+    bossBump: { push: 9, cd: 0.25 }, // boss contact in run mode: shove only, no damage
+    healGlow: { t: 0.6, rgb: [0.35, 1.6, 2.2] }, // Rot Priest heal: glow on the healed mob, PAL.cyan family (never #FF7A1A, never PAL.bone)
     mut: {
       acidT: 1.6,
       acidR: 1.15,
@@ -541,7 +545,7 @@ export const TUNE = {
     ramp: { hp: 0.14, dmg: 0.07 }, // per room: enemy HP ×(1 + hp·room), damage ×(1 + dmg·room)
     elite: { hp: 2.2, dmg: 1.1, sc: 1.3, shield: 0.6, swiftSpd: 1.45, splitHp: 0.35, splitSc: 0.72 },
     rarity: { common: 60, rare: 30, epic: 10 }, // pick weights
-    rarityElite: { common: 10, rare: 55, epic: 35 }, // after an Elite Lair
+    rarityElite: { common: 0, rare: 55, epic: 45 }, // after an Elite Lair: rare or better only (drawChoices drops commons from the bag)
     rerolls: 1, // per pick screen
     doors: {
       weights: { mutation: 4, heal: 1.4, frenzy: 1.4, cheese: 1.2, elite: 1.8 },
