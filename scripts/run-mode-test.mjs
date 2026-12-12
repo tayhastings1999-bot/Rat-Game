@@ -1054,8 +1054,8 @@ await check('P46-18: after a knockback mid-wind-up the attack resolves on time o
       const e = s.spawnEnemy(type, P.x + 0.6, P.z, { plain: true, force: true });
       e.hp = e.maxHp = 1e5;
       const step = () => s.qa.stepRaw(1 / 60, 1 / 60);
-      let mk = null, tStart = 0, sched = 0, lock = null;
-      for (let i = 0; i < 600 && !mk; i++) { if (e.st === 'move' && e.cd > 0.2) e.cd = 0; step(); if (e.st === 'wind') { const m = s.activeMarkers().filter(m => m.kind === 'markerRing' && m.own); if (m.length) { mk = { x: m[0].x, z: m[0].z }; tStart = s.run.time; sched = e.tt; lock = e.atkLock ? { ...e.atkLock } : null; } } }
+      let mk = null, tStart = 0, sched = 0;
+      for (let i = 0; i < 600 && !mk; i++) { if (e.st === 'move' && e.cd > 0.2) e.cd = 0; step(); if (e.st === 'wind') { const m = s.activeMarkers().filter(m => m.kind === 'markerRing' && m.own); if (m.length) { mk = { x: m[0].x, z: m[0].z }; tStart = s.run.time; sched = e.tt; } } }
       if (!mk) { s.G.qaHold = false; return { type, mode, err: 'no wind-up' }; }
       P.x = mk.x - 0.05; P.z = mk.z; P.vx = P.vz = 0;
       if (mode === 'knock') { e.kx = (e.kx || 0) - 6; e.vx = (e.vx || 0) - 6; }
