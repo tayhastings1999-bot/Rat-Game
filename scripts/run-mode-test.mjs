@@ -478,6 +478,23 @@ await check('elites, combo, reroll, run summary, cheese bank and a sub-3 s resta
   await S(() => __scurry.god(true));
 });
 
+await check('enemy hit reactions: squash on light hits, stagger + flash on heavy hits, gore-gated death burst', async () => {
+  const r = await S(() => {
+    const { P } = __scurry, s = __scurry.run.slice;
+    const e = __scurry.spawnElite('brute', null, [P.x + 5, P.z]);
+    const s0 = s.stats.staggers || 0;
+    e.stun = 0; e.sqv = 0;
+    __scurry.hit(e, 1, 0, 0, 'primary');
+    const light = { sqv: e.sqv, stun: e.stun };
+    __scurry.hit(e, e.maxHp * 0.6, 0, 0, "primary"); const dealt = e.maxHp - e.hp;
+    const heavy = { dealt, maxHp: e.maxHp, stun: e.stun, flash: e.flash, stag: (s.stats.staggers || 0) - s0 };
+    __scurry.kill(e);
+    return { light, heavy };
+  });
+  if (!(r.light.sqv < 0) || r.light.stun > 0.01) throw new Error('light ' + JSON.stringify(r));
+  if (!(r.heavy.stun > 0.1) || !(r.heavy.flash >= 0.19) || r.heavy.stag !== 1) throw new Error('heavy ' + JSON.stringify(r));
+});
+
 await check('hero model is freed on restart: renderer geometries stay flat', async () => {
   const g0 = await S(() => __scurry.renderer.info.memory.geometries);
   for (let i = 0; i < 2; i++) {

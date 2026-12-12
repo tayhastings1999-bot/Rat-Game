@@ -12,7 +12,9 @@ import { spawnEnemy } from '../entities/mobs.js';
 import { CLASSES } from '../data/classes.js';
 import { sfx } from '../audio/audio.js';
 import { setRunMusic, runSting, runMusicState } from '../audio/runMusic.js';
-import { puff, spark, dnum, boom } from '../fx/fx.js';
+import { puff, spark, dnum, boom, blood } from '../fx/fx.js';
+import { goreOn } from '../fx/gore.js';
+import { settings } from '../core/state.js';
 import { aoe, kill } from '../combat/combat.js';
 import { puddle } from '../combat/hazards.js';
 import { applyHitStop } from './hitstop.js';
@@ -320,12 +322,12 @@ function tickStragglers(dt) {
   if (live.length > 3 || s.wave + 1 < s.waves) return;
   const r = arenaRoom();
   for (const e of live) {
-    const quiet = simT() - Math.max(e.born || 0, e.hitT != null ? e.hitT : -1e9, s.waveAt);
+    const quiet = simT() - Math.max(e.rHitT != null ? e.rHitT : -1e9, s.waveAt);
     const out = e.x < toW(r.x) - 2 || e.x > toW(r.x + r.w) + 2 || e.z < toW(r.y) - 2 || e.z > toW(r.y + r.h) + 2 || e.y > floorY(e.x, e.z) + 1.2;
     if (quiet < RM().straggle && !out) continue;
     const [x, z] = spawnPts()[0];
     e.x = x; e.z = z; e.y = floorY(x, z); e.vx = e.vy = e.vz = 0;
-    e.hitT = simT();
+    e.rHitT = simT();
     puff(x, e.y + 0.3, z, 0x5a4e44, 8, 2);
     logEv('straggler', { type: e.type });
   }
@@ -606,7 +608,9 @@ function feedFrenzy(n) {
 export function onSliceHit(e, d, src) {
   if (!isRunMode() || !run.slice) return;
   const s = run.slice, Mu = RM().mut, Sy = RM().syn;
+  e.rHitT = simT();
   if (src === 'dot' || src === 'swarm') return;
+  hitReact(e, d);
   if (s.combo > 0) s.comboT = Math.max(s.comboT, RM().combo.hitKeep);
   if (src === 'primary') {
     s.hitN++;
@@ -622,11 +626,36 @@ export function onSliceHit(e, d, src) {
   if (syn().bloodbath) feedFrenzy(Sy.bathFrenzy);
 }
 
+/**
+ * Hit reactions on top of the shared white flash and knockback: a squash on the body spring
+ * (rig.js e.sq), and on a heavy hit a longer flash, an extra shove and a short stagger.
+ */
+function hitReact(e, d) {
+  const R = RM().react;
+  const heavy = !e.boss && (d >= e.maxHp * R.heavyFrac || d >= TUNE.feel.hitStopDmg);
+  e.sqv = (e.sqv || 0) - R.squash * (heavy ? 1.8 : 1);
+  if (!heavy || e.dead) return;
+  e.flash = Math.max(e.flash || 0, R.flashHeavy);
+  e.stun = Math.max(e.stun || 0, e.runElite ? R.stagger * 0.5 : R.stagger);
+  if (e.hitA != null && !e.heavy) { e.kx = (e.kx || 0) + Math.sin(e.hitA) * R.heavyKb; e.kz = (e.kz || 0) + Math.cos(e.hitA) * R.heavyKb; }
+  spark(e.x, e.y + (e.h || 1) * 0.6, e.z, 1.2, 0xe8e4da);
+  s_stag();
+}
+function s_stag() { if (run.slice) run.slice.stats.staggers = (run.slice.stats.staggers || 0) + 1; }
+
+/** Death burst on top of combat.kill's pop: a dust puff, plus a gore spray only with gore on. */
+function deathBurst(e) {
+  const R = RM().react, y = e.y + (e.h || 1) * 0.5;
+  puff(e.x, y, e.z, 0x5a4e44, R.deathPuff, 3);
+  if (goreOn(settings) && e.blood != null) blood(e.x, y, e.z, e.blood, e.hitA ?? null, Math.round(R.deathBlood * (e.runElite ? 2 : 1)));
+}
+
 /** On every kill (combat.kill): combo, cheese, kill mutations, elite moments. */
 export function onSliceKill(e) {
   if (!isRunMode() || !run.slice) return;
   const s = run.slice, C = RM().combo, Mu = RM().mut, Sy = RM().syn;
   s.stats.kills++;
+  deathBurst(e);
   s.combo++;
   s.comboT = C.window;
   s.stats.bestCombo = Math.max(s.stats.bestCombo, s.combo);
