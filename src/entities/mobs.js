@@ -272,7 +272,7 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
   const ty = floorY(tx, tz);
   if (run.mode === 'run') {
     wind = Math.max(wind, TUNE.runMode.tel.light);
-    floorMarker(tx, ty, tz, R, wind + dur); // persist through the leap until impact
+    floorMarker(tx, ty, tz, R, wind + dur + TUNE.runMode.tel.landHold); // held through the landing frame, when damage resolves
   } else {
     fx('warn', tx, ty, tz, R, 0xff7a1a, wind + dur, 0, 0.45);
     fx('ring', tx, ty, tz, R, 0xff4a2a, wind + dur, 0, 0.9);

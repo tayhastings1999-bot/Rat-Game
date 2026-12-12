@@ -462,6 +462,7 @@ export const TUNE = {
       light: 0.4,
       heavy: 0.5,
       boss: 0.8,
+      landHold: 0.05, // pounce marker stays this long past the leap: damage lands on the frame after it ends
     },
     mut: {
       acidT: 2,

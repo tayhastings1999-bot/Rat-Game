@@ -8,7 +8,7 @@ import { playSting } from '../audio/stems.js';
 import { rand, angD, pick, TAU, $ } from '../core/util.js';
 import { G, P, W, run, st, meta } from '../core/state.js';
 import { scene, dropCreature } from '../render/renderer.js';
-import { fx, puff, boom, dnum } from '../fx/fx.js';
+import { fx, puff, boom, dnum, floorMarker } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { M, inG, toW, floorY, collideBody } from '../world/grid.js';
 import { BOSSES, FAMILIES, curD, isSewer } from '../data/world.js';
@@ -33,7 +33,7 @@ function callBrood(e) {
     const F = FAMILIES[fams[i % fams.length]] || FAMILIES.vermin, a = rand(0, TAU);
     spawnEnemy(F.types[Math.min(2, 1 + (i % 2))], e.x + Math.sin(a) * 4, e.z + Math.cos(a) * 4, { plain: true, force: true });
   }
-  fx('ring', e.x, floorY(e.x, e.z), e.z, 6, 0x60ff60, 0.6);
+  if (!isRunMode()) fx('ring', e.x, floorY(e.x, e.z), e.z, 6, 0x60ff60, 0.6);
 }
 
 const BASE_R = { ghoul: 0.62, tick: 0.4, brute: 0.9, crow: 0.5, drone: 0.95, ratking: 1.25 };
@@ -120,7 +120,7 @@ function phaseUp(e, n) {
   G.shake = 0.7;
   const gy = floorY(e.x, e.z);
   warn(e.x, e.z, 7, 1.1, e.dmg * 1.2, { y: gy, kb: 1, col: 0xff2a60 });
-  fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1);
+  if (!isRunMode()) fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1); // run mode: the R38 warn() above is the only marker
   const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: 'tick', ratking: 'mawling' }[e.kind];
   for (let i = 0; i < 3 + n; i++) spawnEnemy(add, e.x + rand(-4, 4), e.z + rand(-4, 4), { plain: i > 0 });
   if (e.variant === 'brood') callBrood(e);
@@ -397,7 +397,7 @@ const AI = {
       { id: 'charge', w: 3, tag: 'gap', go: () => { e.cd = 3; charge(p >= 3 ? 3 : 1); } },
       { id: 'spit', w: 2.5, tag: 'zone', go: () => { e.cd = 1.8; wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5, L = lead(e, 10); for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } }); } },
       { id: 'brood', w: 1.5, tag: 'summon', cost: 3, go: () => { e.cd = 2; for (let i = 0; i < 3 + run.tier; i++) spawnEnemy('mawling', e.x + rand(-2, 2), e.z + rand(-2, 2), { plain: true }); } },
-      { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => { e.cd = 2.8; sfx('phase'); fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7); wait(e, 0.35, e => { e.gulp = 1.2; }); } },
+      { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => { e.cd = 2.8; sfx('phase'); if (isRunMode()) floorMarker(e.x, floorY(e.x, e.z), e.z, 4, 1.6); else fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7); wait(e, 0.35, e => { e.gulp = 1.2; }); } },
       { id: 'burrow', w: 2.2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 4; e.burrow = 1.6; e.burrowLock = false; e.burrowTo = null; puff(e.x, e.y + 0.3, e.z, 0x6a5a4a, 20, 4); sfx('boom'); } },
       { id: 'spiral', w: 2, big: true, cost: 6, ok: p >= 3, go: () => { e.cd = 3.5; wait(e, 0.4, e => spiral(e, 3, 24, 0.1, 9, dmg * 0.45, 0xff6a3a)); } },
     ]);

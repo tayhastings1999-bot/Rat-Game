@@ -464,7 +464,7 @@ function updateSolo(dt) {
   tickInteractives(dt);
   tickTraps(dt);
   tickProgress(dt);
-  tickEvents(dt);
+  if (!isRunMode()) tickEvents(dt); // campaign events (stampede, fumigate…) never fire in run mode (Rat 7 P45-10)
   tickFeel(dt);
   tickObjective(dt);
   tickPersonality(dt, st.maxHp);
