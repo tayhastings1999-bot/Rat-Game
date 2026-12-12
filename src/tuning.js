@@ -525,7 +525,7 @@ export const TUNE = {
       tank: { hp: 0.9, taken: 1.08 },
       slinger: { hp: 1.2, dmg: 1.1 },
       warlock: { hp: 1.08 },
-      sneak: { hp: 1.45, dmg: 1.2, taken: 0.85, leech: 0.3 },
+      sneak: { hp: 1.6, dmg: 1.3, taken: 0.85, leech: 0.35 },
     },
     // Room hazards (runHazards.js): water is a layer over plain floor. slow = move ×, current = push u/s,
     // foePush = share of the push enemies feel. Rot boils (Cistern, Overflow) use the R38 marker via warn().

@@ -66,3 +66,17 @@ Expert bot, 12 runs per class per batch (`CLS=<class> PORT=<port> npm run autopl
 
 Tank went 25% → 54% → 50% across kits 0.85/1.1 → 0.95/1.05 → 0.9/1.08. Its clear rate is very sensitive to HP. Sneak needed the most help: its melee range forces it to trade hits, so it gets bulk, damage and leech rather than more speed.
 
+
+### Re-check on the full build (hazards + evolutions), Dec 12
+Sneak dipped to 17% once the hazards and evolutions were in, so its kit went 1.45/1.2/0.85/0.3 → **1.6 / 1.3 / 0.85 / 0.35**. I also tried 1.55/1.25 (21%, 5/24) and 1.7/1.35/0.8/0.4 (75%, 18/24): sneak's clear rate swings a lot with small HP changes.
+
+| Class (final kit) | Clear on the full build |
+|---|---|
+| Tank 0.9 / 1 / 1.08 | 39% (14/36) |
+| Slinger 1.2 / 1.1 / 1 | 44% (16/36) |
+| Warlock 1.08 / 1 / 1 | 50% (12/24) |
+| Sneak 1.6 / 1.3 / 0.85 / +0.35 leech | 44% (16/36) |
+| **Overall** | **44% (58/132)** |
+
+Batch-to-batch spread at 12 runs is large: tank scored 25%, 33% and 58% with the same kit. No run stalled or hit the time cap in the hazard rooms; most losses are at the boss.
+
