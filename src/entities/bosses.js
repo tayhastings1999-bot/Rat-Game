@@ -16,7 +16,7 @@ import { glob } from '../combat/arsenal.js';
 import { hurtP, scrapDrop, dropKey } from '../combat/combat.js';
 import { addXP } from '../game/progress.js';
 import { warn, puddle } from '../combat/hazards.js';
-import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, runWind, cone, aimShot, markPuddleShot, lobAt, pounceAt, chargeStart, swoop } from './mobs.js';
+import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, runWind, cone, aimShot, lobAt, lobVolley, pounceAt, chargeStart, swoop } from './mobs.js';
 import { banner } from '../ui/hud.js';
 import { brainOf, think, lead, weigh, canAfford, spend, trySidestep, flankPoint } from './brain.js';
 import { addChest } from '../world/build.js';
@@ -392,7 +392,7 @@ const AI = {
       P.vx -= dx / l * 38 * dt; P.vz -= dz / l * 38 * dt;
       moveBody(e, dt, 0, 0);
       if (Math.random() < 0.5) puff(P.x, P.y + 0.3, P.z, 0x8a7a6a, 1, 3);
-      if (e.gulp <= 0) cone(e, 4, 1.4, e.dmg * 1.5); // run mode: the marker outline is exactly this radius (hitSlop 0)
+      if (e.gulp <= 0) { cone(e, 4, 1.4, e.dmg * 1.5); e.atkLock = null; } // run mode: the marker outline is exactly this radius (hitSlop 0)
       return;
     }
     groundChase(e, dt, e.spd * (brainOf(e).exposed > 0 ? 0.5 : 1), Math.sin(G.time * 1.1) * 0.9);
@@ -403,20 +403,26 @@ const AI = {
       { id: 'charge', w: 3, tag: 'gap', go: () => { e.cd = 3; charge(p >= 3 ? 3 : 1); } },
       { id: 'spit', w: 2.5, tag: 'zone', go: () => {
         e.cd = 1.8;
-        // P46-15: phase II spit leaves poison puddles. Lock the aim at wind-up start and mark the landing (puddle radius 1.6)
-        // through the wind-up and flight, so the marker is up before the puddle appears.
-        const L = lead(e, 10), pud = p >= 2 && isRunMode();
-        const w = runWind(e, 0.35), ft = Math.max(0.45, Math.hypot(L.x - e.x, L.z - e.z) / 10);
-        if (pud) markPuddleShot(null, e, L.x, L.z, w + ft);
-        wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5; for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } }, 0, 'shot');
+        if (p >= 2 && isRunMode()) {
+          // P46-15 (run mode): the phase II spit lobs poison globs. Each landing is locked and R38-marked from the start of
+          // the wind-up through impact; the poison puddle then appears on that marked spot and arms TUNE.runMode.puddleArm later.
+          const L = lead(e, 10), D = Math.min(9, Math.max(3, Math.hypot(L.x - e.x, L.z - e.z))), a0 = Math.atan2(L.x - e.x, L.z - e.z), n = 5;
+          const targets = [];
+          for (let k = 0; k < n; k++) { const a = a0 + (k - (n - 1) / 2) * 0.32; targets.push({ x: e.x + Math.sin(a) * D, z: e.z + Math.cos(a) * D }); }
+          lobVolley(e, 0.35, targets, 10, dmg * 0.6, 0xff4a2a, 'poison');
+          return;
+        }
+        wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5, L = lead(e, 10); for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } });
       } },
       { id: 'brood', w: 1.5, tag: 'summon', cost: 3, go: () => { e.cd = 2; for (let i = 0; i < 3 + run.tier; i++) spawnEnemy('mawling', e.x + rand(-2, 2), e.z + rand(-2, 2), { plain: true }); } },
       { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => {
         e.cd = 2.8; sfx('phase');
         // Run mode: the marker covers the whole wind-up plus the 1.2 s gulp, so it is still up when the cone lands (P46-4).
-        if (isRunMode()) { e.atkLock = { x: e.x, z: e.z, y: e.y, ang: e.ang }; floorMarker(e.x, floorY(e.x, e.z), e.z, 4 + TUNE.runMode.hitSlop, runWind(e, 0.35) + 1.2, { own: e }); }
+        const lock = isRunMode() ? { x: e.x, z: e.z, y: e.y, ang: e.ang } : null;
+        if (lock) floorMarker(e.x, floorY(e.x, e.z), e.z, 4 + TUNE.runMode.hitSlop, runWind(e, 0.35) + 1.2, { own: e });
         else fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7);
-        wait(e, 0.35, e => { e.gulp = 1.2; }, 0, 'area');
+        wait(e, 0.35, e => { e.gulp = 1.2; e.atkLock = lock; }, 0, 'area');
+        e.atkLock = lock; // P46-12/14: wait() clears the lock; the gulp cone lands on the marker, wherever the shove or drag moved the body
       } },
       { id: 'burrow', w: 2.2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 4; e.burrow = 1.6; e.burrowLock = false; e.burrowTo = null; puff(e.x, e.y + 0.3, e.z, 0x6a5a4a, 20, 4); sfx('boom'); } },
       { id: 'spiral', w: 2, big: true, cost: 6, ok: p >= 3, go: () => { e.cd = 3.5; wait(e, 0.4, e => spiral(e, 3, 24, 0.1, 9, dmg * 0.45, 0xff6a3a)); } },
@@ -501,7 +507,7 @@ export function bossAI(e, dt, dx, dz, d) {
   }
   if (!e.hidden && mobState(e, dt, dx, dz)) {
     // P46-13: wind-up overflow carries into a gulp that starts on this frame.
-    if (isRunMode() && e.carryT > 0 && e.gulp > 0) { e.gulp -= e.carryT; if (e.gulp <= 0) { e.gulp = 0; cone(e, 4, 1.4, e.dmg * 1.5); } }
+    if (isRunMode() && e.carryT > 0 && e.gulp > 0) { e.gulp -= e.carryT; if (e.gulp <= 0) { e.gulp = 0; cone(e, 4, 1.4, e.dmg * 1.5); e.atkLock = null; } }
     e.carryT = 0;
     return true;
   }

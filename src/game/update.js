@@ -38,6 +38,7 @@ import { tickReaperSpawn } from './reaper.js';
 import { tickThieves } from './thieves.js';
 import { tickSetPieces } from '../world/setpieces.js';
 import { TUNE } from '../tuning.js';
+import { logAttack } from '../qa/atkLog.js';
 import { tickPowerups, puOn } from './powerups.js';
 import { tickFinds } from './finds.js';
 import { coop, coopUpdate, coopSplit, padSolo } from './coop.js';
@@ -314,6 +315,20 @@ export function updateProjectiles(dt) {
   for (const p of W.eproj) {
     p.life -= dt;
     if (p.g) p.vy -= p.g * dt;
+    if (p.lobAt && run.mode === 'run') {
+      // Run mode (R38): a lob only hurts where it lands, inside its landing marker (lobHitR at the locked target),
+      // on the frame its flight time runs out. Nothing in flight can hit the rat outside that marker.
+      p.landT -= dt;
+      if (p.landT > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; continue; }
+      const L = p.lobAt;
+      p.x = L.x; p.z = L.z; p.y = L.y; p.life = 0;
+      logAttack('lob', L.x, L.z, L.R, { who: p.who ?? null, boss: !!p.boss, wind: p.wind ?? null, min: p.min ?? null });
+      if (p.dmg && Math.hypot(P.x - L.x, P.z - L.z) < L.R && Math.abs(P.y - L.y) < 1.6) { hurtP(p.dmg); if (p.slow) P.slowT = 1.5; }
+      if (p.pud) puddle(p.pud, L.x, L.z, 1.6, 4, 'e');
+      if (p.onLand) p.onLand(L.x, L.z);
+      spark(L.x, L.y + 0.2, L.z, 1, p.col);
+      continue;
+    }
     if (p.home) { const dx = P.x - p.x, dz = P.z - p.z, l = Math.hypot(dx, dz) || 1, k = Math.min(1, 2.5 * dt); p.vx += (dx / l * 7 - p.vx) * k; p.vz += (dz / l * 7 - p.vz) * k; }
     if (p.y < floorY(p.x, p.z) - 0.1) {
       p.life = 0;

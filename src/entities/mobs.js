@@ -264,14 +264,9 @@ export function lobFlight(e, tx, tz, spd) {
   return clamp(D / spd, 0.45, 1.5);
 }
 
-/** True if a live R38 ring marker is centred on (x, z). */
-function markedAt(x, z) {
-  return activeMarkers().some(m => m.kind === 'markerRing' && Math.hypot(m.x - x, m.z - z) < 0.05);
-}
-/** P46-15: mark where a shot that leaves a puddle will land (puddle damage radius 1.6). */
-export function markPuddleShot(p, e, tx, tz, lt) {
-  if (run.mode !== 'run') return;
-  floorMarker(tx, floorY(tx, tz), tz, 1.6, lt);
+/** True if a live R38 ring marker of radius R is centred on (x, z). */
+function markedAt(x, z, R) {
+  return activeMarkers().some(m => m.kind === 'markerRing' && m.life > 0 && Math.abs(m.R - R) < 1e-6 && Math.hypot(m.x - x, m.z - z) < 0.05);
 }
 export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
   const y0 = e.y + e.h * 0.7, ft = lobFlight(e, tx, tz, spd), g = GRAV * 0.55;
@@ -281,12 +276,27 @@ export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
   p.size = size;
   p.r = 0.5 + size * 0.3;
   p.life = 4;
-  // Run mode: R38 landing marker is placed at wind-up (startLob). No purple ring.
-  if (run.mode !== 'run') fx('ring', tx, ty, tz, 1.4, TK_COL.shot, ft, 0, 0.7);
-  // P46-15: a lob that leaves a puddle and was not marked at wind-up (boss missiles / spray) gets an R38 landing marker
-  // at the puddle's damage radius (1.6) for its flight.
-  else if (pud && !markedAt(tx, tz)) floorMarker(tx, floorY(tx, tz), tz, 1.6, ft);
+  if (run.mode !== 'run') { fx('ring', tx, ty, tz, 1.4, TK_COL.shot, ft, 0, 0.7); return p; }
+  // Run mode (R38): the lob lands, and only then hurts, at the locked target inside an lobHitR marker (update.js eproj).
+  // Lobs marked at wind-up (startLob / lobVolley) already have that marker; any other lob gets one for its flight.
+  const R = lobHitR(size);
+  p.lobAt = { x: tx, z: tz, y: floorY(tx, tz), R };
+  p.landT = ft;
+  p.who = e.type; p.boss = !!e.boss;
+  if (!markedAt(tx, tz, R)) floorMarker(tx, floorY(tx, tz), tz, R, ft);
   return p;
+}
+
+/**
+ * Wind up, then lob one glob at each target. Run mode: every landing gets its R38 marker (lobHitR) from the start of the
+ * wind-up through impact, and a glob that leaves a puddle drops it on that marked spot (P46-15).
+ */
+export function lobVolley(e, wind, targets, spd, dmg, col, pud, size = 1.4) {
+  if (run.mode === 'run') {
+    wind = runWind(e, wind);
+    for (const t of targets) floorMarker(t.x, floorY(t.x, t.z), t.z, lobHitR(size), wind + lobFlight(e, t.x, t.z, spd), { own: e });
+  }
+  wait(e, wind, e => { for (const t of targets) lobAt(e, t.x, P.y, t.z, spd, dmg, col, pud, size); }, 0, 'shot');
 }
 
 /** Wind up, mark the locked landing with an R38 marker through impact, then lob. */
@@ -323,6 +333,12 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
   }, 0, 'leap');
 }
 /** `aim(e)` may return a heading (bosses lead you); `bounces` ricochets off walls, re-aiming each time. */
+/** True if (x, z) is inside a locked charge lane (the R38 path marker's rectangle). */
+function inLane(c, x, z) {
+  if (!c) return false;
+  const rx = x - c.sx, rz = z - c.sz, u = rx * c.dx + rz * c.dz, v = Math.abs(-rx * c.dz + rz * c.dx);
+  return u >= 0 && u <= c.len && v <= c.half;
+}
 export function chargeStart(e, wind, spd, dur, aim, bounces = 0) {
   if (run.mode === 'run') {
     const Tel = TUNE.runMode.tel;
@@ -332,6 +348,7 @@ export function chargeStart(e, wind, spd, dur, aim, bounces = 0) {
     const dist = spd * dur;
     const half = (e.r || 1) + 0.6; // hit check is e.r + 0.6; outline = damage radius
     floorPathMarker(e.x, floorY(e.x, e.z), e.z, Math.sin(a), Math.cos(a), dist, half * 2, wind + dur, { own: e });
+    e.chargePath = { sx: e.x, sz: e.z, dx: Math.sin(a), dz: Math.cos(a), len: dist, half }; // P46-12: the hit only lands inside this marked lane
   } else {
     fx('ring', e.x, e.y, e.z, e.r + 1.2, 0xff3a20, wind, 0, 0.9);
   }
@@ -377,7 +394,7 @@ export function mobState(e, dt, dx, dz, depth = 0) {
     moveBody(e, dt, e.cx * e.cs, e.cz * e.cs);
     e.ang = Math.atan2(e.cx, e.cz);
     if (Math.random() < 0.4) puff(e.x, e.y + 0.2, e.z, 0x8a7a6a, 1, 2);
-    if (!e.hitP && Math.hypot(P.x - e.x, P.z - e.z) < e.r + 0.6 && Math.abs(P.y - e.y) < 1.6) { e.hitP = 1; logPathAttack('charge', (e.r + 0.6) * 2, atkInfo(e)); hurtP(e.dmg * 1.3, e); }
+    if (!e.hitP && Math.hypot(P.x - e.x, P.z - e.z) < e.r + 0.6 && Math.abs(P.y - e.y) < 1.6 && (run.mode !== 'run' || inLane(e.chargePath, P.x, P.z))) { e.hitP = 1; logPathAttack('charge', (e.r + 0.6) * 2, atkInfo(e)); hurtP(e.dmg * 1.3, e); }
     if (e.hw && e.bounces > 0) {
       // Ricochet: bounce off the wall and come again at where the rat is heading.
       e.bounces--;
@@ -775,19 +792,21 @@ export function updateEnemies(dt0, cap) {
         e.lunge = 0.2;
         const L = run.mode === 'run' && e.atkLock ? e.atkLock : null;
         const dd = L ? Math.hypot(P.x - L.x, P.z - L.z) : d;
-        if (L && (e.heavy || e.elite || e.type === 'brute')) logAttack('bite', L.x, L.z, reach + 0.6, atkInfo(e));
+        if (L) logAttack('bite', L.x, L.z, reach + 0.6, atkInfo(e));
         if (dd < reach + 0.6 && yok) hurtP(e.dmg, e);
       }
     } else if (e.atkCd <= 0 && d < reach && yok) {
       const big = e.heavy || e.elite || e.type === 'brute';
       e.wind = e.fly ? 0.22 : big ? 0.55 : 0.36;
+      if (run.mode === 'run') e.wind = runWind(e, e.wind); // R38 wind-up floors apply to the plain melee bite too
       e.tel0 = e.wind;
       e.tk = 'melee';
       e.atkCd = 1 + e.wind;
       e.atkLock = run.mode === 'run' ? { x: e.x, z: e.z, y: e.y, ang: e.ang } : null;
-      if (big) {
-        if (run.mode === 'run') floorMarker(e.x, floorY(e.x, e.z), e.z, reach + 0.6, e.wind, { own: e });
-        else fx('ring', e.x, e.y, e.z, reach + 0.6, 0xff3020, e.wind, 0, 0.9);
+      // Run mode: every plain melee bite gets its R38 marker at the damage radius, not just the big ones.
+      if (run.mode === 'run') floorMarker(e.x, floorY(e.x, e.z), e.z, reach + 0.6, e.wind, { own: e });
+      else if (big) {
+        fx('ring', e.x, e.y, e.z, reach + 0.6, 0xff3020, e.wind, 0, 0.9);
       }
     }
   }

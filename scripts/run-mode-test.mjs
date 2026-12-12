@@ -599,7 +599,8 @@ await check('sound pass: v4 SFX samples load, sfx voices are capped, and a hit s
     return { peak, maxV, played: s1.played - s0.played, dropped: s1.dropped };
   });
   if (r.skipped) { console.log('     (audio context ' + r.skipped + ': clip check skipped, samples loaded)'); return; }
-  if (!(r.played > 20) || r.maxV > 40 || !(r.peak <= 1.0)) throw new Error('sfx ' + JSON.stringify(r));
+  // The cap is checked per sfx() call (28, or 40 for priority cues) and one cue schedules up to 4 voices, so the live count can sit up to 3 over 40.
+  if (!(r.played > 20) || r.maxV > 43 || !(r.peak <= 1.0)) throw new Error('sfx ' + JSON.stringify(r));
 });
 
 
@@ -729,8 +730,28 @@ await check('P46-4/5/11: boss gulp marker lasts until the cone lands, burrow-eme
     P.x = b.x + b.r + 0.3; P.z = b.z; P.y = 0; P.vy = 0; P.vx = P.vz = 0; P.invuln = 0;
     const falls0 = s.run.falls || 0;
     const hp0 = s.run.hp, d0 = Math.hypot(P.x - b.x, P.z - b.z);
-    await new Promise(r => setTimeout(r, 250));
-    out.touch = { hp0, hp1: s.run.hp, d0, d1: Math.hypot(P.x - b.x, P.z - b.z), falls: (s.run.falls || 0) - falls0, spot: !!spot, py: P.y, vx: P.vx, st: b.st, gulp: b.gulp, burrow: b.burrow, haz: W.hazQ.length, pud: W.puddles.length };
+    let minY = P.y; const tq0 = performance.now();
+    while (performance.now() - tq0 < 250) { await new Promise(r => requestAnimationFrame(r)); minY = Math.min(minY, P.y); }
+    const d1 = Math.hypot(P.x - b.x, P.z - b.z);
+    // Shove the rat into walls and corners from every side: it must never end up under the floor or take a "Fell" reset.
+    const wall = [];
+    for (let gz = 0; gz < M.H; gz++) for (let gx = 0; gx < M.W; gx++) if (M.grid[gz * M.W + gx] === 0) {
+      const wx = (gx - M.W / 2 + 0.5) * 2, wz = (gz - M.H / 2 + 0.5) * 2;
+      if ([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([ox, oz]) => tile(wx + ox, wz + oz) === 1)) wall.push([wx, wz]);
+    }
+    let shoves = 0;
+    for (let k = 0; k < wall.length && shoves < 12; k += Math.max(1, Math.floor(wall.length / 12))) {
+      const [wx, wz] = wall[k];
+      for (const [ox, oz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]]) {
+        const px = wx + ox * 0.9, pz = wz + oz * 0.9, l = Math.hypot(ox, oz), bx = px + ox / l * (b.r + 0.3), bz = pz + oz / l * (b.r + 0.3);
+        if (tile(px, pz) !== 1 || tile(bx, bz) !== 1) continue;
+        b.x = bx; b.z = bz; b.y = 0; P.x = px; P.z = pz; P.y = 0; P.vx = P.vz = P.vy = 0; P.inv = 0; shoves++;
+        const t1 = performance.now();
+        while (performance.now() - t1 < 300) { await new Promise(r => requestAnimationFrame(r)); minY = Math.min(minY, P.y); }
+        break;
+      }
+    }
+    out.touch = { minY, shoves, hp0, hp1: s.run.hp, d0, d1, falls: (s.run.falls || 0) - falls0, spot: !!spot, py: P.y, vx: P.vx, st: b.st, gulp: b.gulp, burrow: b.burrow, haz: W.hazQ.length, pud: W.puddles.length };
     s.god(true);
     return out;
   });
@@ -742,6 +763,7 @@ await check('P46-4/5/11: boss gulp marker lasts until the cone lands, burrow-eme
   }
   if (r.gulp.hitR !== 4 + TUNE.runMode.hitSlop) throw new Error('gulp radius ' + r.gulp.hitR);
   if (r.touch.hp1 < r.touch.hp0 || !(r.touch.d1 > r.touch.d0)) throw new Error('boss touch ' + JSON.stringify(r.touch));
+  if (r.touch.falls || r.touch.minY < -0.05 || r.touch.shoves < 4) throw new Error('boss shove left the rat under the floor / fell ' + JSON.stringify(r.touch));
 });
 
 await check('P46-7/10/11: no campaign XP level-ups or night tram in run mode; Elite Lair spoils are never common; priest heal glows the healed mob with no ring', async () => {
@@ -825,29 +847,29 @@ await check('P46-12: knockback mid-wind-up leaves the marker and the damage orig
 
 // ---- P46-13: forced low fps (50 ms steps) ----
 await check('P46-13: at 20 fps (50 ms sim steps) every damage frame still has its live marker (pounce, swoop, lob, bites)', async () => {
-  const r = await S(async () => {
-    const s = __scurry, { P, W } = s;
-    s.god(true);
-    const out = {};
-    for (const [type, dx] of [['mawling', 3.5], ['tick', 2.2], ['crow', 6], ['roach', 0.7], ['shieldrat', 2.0]]) {
-      await ensureCombat(1);
+  const r = {};
+  for (const [type, dx] of [['mawling', 3.5], ['tick', 2.2], ['crow', 6], ['roach', 0.7], ['shieldrat', 2.0], ['brute', 2.6]]) {
+    await ensureCombat(1);
+    r[type] = await page.evaluate(([type, dx]) => {
+      const s = __scurry, { P, W } = s;
+      s.god(true);
       for (const e of W.enemies) if (!e.dead) e.cd = 1e9; // park room enemies (killing them all would clear the room and open the mutation pick, freezing the sim)
       W.puddles.length = 0; W.hazQ.length = 0; W.eproj.length = 0;
       s.clearAtkLog();
       const e = s.spawnEnemy(type, P.x + dx, P.z, { plain: true, force: true });
-      if (!e) { out[type] = { err: 'spawn' }; continue; }
+      if (!e) return { err: 'spawn' };
       e._qa = true;
       s.qa.stepRaw(0.05, 0.05); // enter the held sim
       for (let i = 0; i < 300 && s.atkLog().filter(x => x.who === type).length < 2; i++) {
         if (!e.dead && e.st === 'move' && e.cd > 0.2) e.cd = 0;
         s.qa.stepRaw(0.05, 0.05);
       }
-      out[type] = s.atkLog().slice();
+      const out = s.atkLog().slice();
       if (!e.dead) { e.hp = 0; e.dead = true; }
-    }
-    s.G.qaHold = false;
-    return out;
-  });
+      s.G.qaHold = false;
+      return out;
+    }, [type, dx]);
+  }
   const missing = Object.entries(r).filter(([, v]) => v.err || !v.length).map(([k]) => k);
   if (missing.length) throw new Error('no logged attack for ' + missing.join(','));
   const bad = Object.entries(r).flatMap(([k, v]) => v.filter(x => !x.ok).map(x => ({ k, ...x })));

@@ -1,7 +1,7 @@
 // The tile map every district is built on: tile types, per-tile heights,
 // path-finding flow field and body-vs-world collision.
 import { clamp } from '../core/util.js';
-import { P, W } from '../core/state.js';
+import { P, W, run } from '../core/state.js';
 
 export const T = 4;          // world units per tile
 export const WH = 4.5;       // default wall / sewer ceiling-ledge height
@@ -257,6 +257,10 @@ export function collideBody(b, prevY, R, H, isP) {
   if (b.y <= gy + 0.001 && b.vy <= 0 && gy - b.y <= 1.05) {
     if (!g || gy >= g.y) { b.y = gy; b.vy = 0; g = GROUND; }
   }
+  // Run mode: the rat can never end up under a walkable floor (a boss shove or knockback pushing it through a wall
+  // corner used to leave it below the floor, where it free-fell to the "Fell" reset and lost fall damage). Holes (-9)
+  // and water keep their own floors; anything below an open tile's floor is put back on top of it.
+  else if (isP && run.mode === 'run' && gy > -5 && b.y < gy - 0.05 && !solidFor(tAt(toG(b.x), toG(b.z)), isP)) { b.y = gy; b.vy = Math.max(0, b.vy); g = g || GROUND; }
   b.x = clamp(b.x, -M.half + 1, M.half - 1);
   b.z = clamp(b.z, -M.half + 1, M.half - 1);
   return g;
