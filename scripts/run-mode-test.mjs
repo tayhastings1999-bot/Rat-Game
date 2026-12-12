@@ -1103,9 +1103,10 @@ await check('colours: run mode shows no near-#FF7A1A colour outside telegraph ma
       if (!o.visible) return;
       if (o.userData && o.userData.marker) return;
       if (o.parent && o.parent.userData && o.parent.userData.marker) return;
-      for (let a = o; a; a = a.parent) if (a.userData && a.userData.bulk) return; // the tank's own eye glow (0xff6a2a) is character art, reported separately
+      let hero = false; for (let a = o; a; a = a.parent) if (a.userData && a.userData.bulk) { hero = true; break; }
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-      for (const m of ms) if (m.color && near(m.color.getHex()) && m.opacity > 0.05) bad.push({ name: o.name || o.type, hex: m.color.getHex().toString(16) });
+      // Exempt only the Sewer Rat's eye + eye glow (classes.js tank.eye 0xff6a2a, locked hero art, GAD ruling); any other near-orange on a hero still fails.
+      for (const m of ms) if (m.color && near(m.color.getHex()) && m.opacity > 0.05 && !(hero && m.color.getHex() === 0xff6a2a)) bad.push({ name: o.name || o.type, hex: m.color.getHex().toString(16) });
     });
     const hud = [];
     for (const el of document.querySelectorAll('body *')) {
