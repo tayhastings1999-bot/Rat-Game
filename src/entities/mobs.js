@@ -80,7 +80,7 @@ export function pickType() {
  */
 export function spawnEnemy(type, x, z, o = {}) {
   // The ghoul and the bat are cut from the run's roster: nothing (waves, splitters, summons, ambient) spawns them in run mode.
-  if (run.mode === 'run' && (type === 'ghoul' || type === 'bat')) return null;
+  if (run.mode === 'run' && (type === 'ghoul' || type === 'bat' || type === 'tick')) return null;
   if (enemyTotal() >= 220 && !o.force) return null; // story-critical spawns (thief, champion, bounty) ignore the cap
   const D = EN[type], r0 = Math.min(1.2, (D.r || 0.5) * (o.sc || 1));
   // A walker that would appear inside a car, crate or bin on the street steps out to the nearest clear floor.
@@ -292,13 +292,25 @@ export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4, ftLock = 0)
  * Wind up, then lob one glob at each target. Run mode: every landing gets its R38 marker (lobHitR) from the start of the
  * wind-up through impact, and a glob that leaves a puddle drops it on that marked spot (P46-15).
  */
-export function lobVolley(e, wind, targets, spd, dmg, col, pud, size = 1.4) {
-  if (run.mode === 'run') {
+export function lobVolley(e, wind, targets, spd, dmg, col, pud, size = 1.4, stagger = 0, onLand = null) {
+  const runMode = run.mode === 'run';
+  if (runMode) {
     wind = runWind(e, wind);
-    for (const t of targets) floorMarker(t.x, floorY(t.x, t.z), t.z, lobHitR(size), wind + lobFlight(e, t.x, t.z, spd), { own: e });
+    // Marker from the start of the wind-up through the last staggered launch and its flight, held past the landing frame.
+    targets.forEach((t, i) => floorMarker(t.x, floorY(t.x, t.z), t.z, lobHitR(size), wind + i * stagger + lobFlight(e, t.x, t.z, spd), { own: e }));
   }
-  const fts = targets.map(t => lobFlight(e, t.x, t.z, spd));
-  wait(e, wind, e => { targets.forEach((t, i) => lobAt(e, t.x, P.y, t.z, spd, dmg, col, pud, size, run.mode === 'run' ? fts[i] : 0)); }, 0, 'shot');
+  const fts = targets.map(t => lobFlight(e, t.x, t.z, spd)), wind0 = wind;
+  wait(e, wind, e => {
+    targets.forEach((t, i) => {
+      const launch = () => {
+        if (e.dead) return;
+        const p = lobAt(e, t.x, P.y, t.z, spd, dmg, col, pud, size, runMode ? fts[i] : 0);
+        if (runMode) { p.wind = wind0; p.min = e.boss ? TUNE.runMode.tel.boss : e.heavy || e.type === 'brute' ? TUNE.runMode.tel.heavy : TUNE.runMode.tel.light; }
+        if (onLand) p.onLand = onLand;
+      };
+      if (stagger && i && e.seq) e.seq.push({ t: i * stagger, fn: launch }); else launch();
+    });
+  }, 0, 'shot');
 }
 
 /** Wind up, mark the locked landing with an R38 marker through impact, then lob. */

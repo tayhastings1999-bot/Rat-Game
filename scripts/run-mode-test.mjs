@@ -148,7 +148,7 @@ ok('atlas normalize maps gnawIn / gnawLoop / gorgeOut / dodge clip names',
 
 if (!existsSync(new URL('../dist/index.html', import.meta.url))) { console.error('dist/ missing: run npm run build first'); process.exit(1); }
 const exe = process.env.CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
-const server = await preview({ preview: { port: 5192, strictPort: true }, logLevel: 'error' });
+const server = await preview({ preview: { port: +(process.env.RUN_PORT || 5192), strictPort: true }, logLevel: 'error' });
 const browser = await chromium.launch({ executablePath: exe, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
@@ -166,7 +166,7 @@ const check = async (name, fn) => {
 };
 
 await check('page loads with ?mode=run&debug and exposes __scurry hooks', async () => {
-  await page.goto('http://localhost:5192/?mode=run&debug', { waitUntil: 'domcontentloaded', timeout: T(30000) });
+  await page.goto('http://localhost:' + (process.env.RUN_PORT || 5192) + '/?mode=run&debug', { waitUntil: 'domcontentloaded', timeout: T(30000) });
   await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
   const hooks = await S(() => {
     const s = __scurry;
@@ -404,7 +404,7 @@ await check('hit-stop does not slow sim time; perfect slow-mo caps at 0.3 s, doe
 });
 
 await check('all four heroes load dodge, gnawIn, gnawLoop and gorgeOut', async () => {
-  await page.goto('http://localhost:5192/?mode=run&debug&sprites=1', { waitUntil: 'domcontentloaded', timeout: T(30000) });
+  await page.goto('http://localhost:' + (process.env.RUN_PORT || 5192) + '/?mode=run&debug&sprites=1', { waitUntil: 'domcontentloaded', timeout: T(30000) });
   await page.waitForFunction(() => window.__scurry, null, { timeout: T(20000) });
   const clips = await page.waitForFunction(() => {
     const s = window.__scurry;
@@ -617,7 +617,7 @@ async function ensureCombat(room = 1) {
 // ---- P46-2..P46-11: every run-mode attack's R38 marker matches its damage radius, is alive on the damage frame (also after a stagger / freeze), and wind-ups meet the floors ----
 const ATK_SCENARIOS = [
   ['shieldrat', 2.0, 'cone', 2.7], ['mawling', 1.2, 'bite', 1.5], ['roach', 0.7, 'bite', 0.9], 
-  ['cat', 1.4, 'cone', 2.2], ['crow', 6, 'swoop', null], ['brute', 2.6, 'area', 3.9], ['tick', 2.2, 'pounce', null],
+  ['cat', 1.4, 'cone', 2.2], ['crow', 6, 'swoop', null], ['brute', 2.6, 'area', 3.9], ['cat', 3.2, 'pounce', null],
 ];
 await check('P46 telegraphs: marker radius = damage radius, alive on the damage frame, wind-up floors met (lidbearer, crow, bites, cones, slams, pounces)', async () => {
   await S(() => { __scurry.skipToRoom(1); });
@@ -849,7 +849,7 @@ await check('P46-12: knockback mid-wind-up leaves the marker and the damage orig
 // ---- P46-13: forced low fps (50 ms steps) ----
 await check('P46-13: at 20 fps (50 ms sim steps) every damage frame still has its live marker (pounce, swoop, lob, bites)', async () => {
   const r = {};
-  for (const [type, dx] of [['mawling', 3.5], ['tick', 2.2], ['crow', 6], ['roach', 0.7], ['shieldrat', 2.0], ['brute', 2.6]]) {
+  for (const [type, dx] of [['mawling', 3.5], ['cat', 3.2], ['crow', 6], ['roach', 0.7], ['shieldrat', 2.0], ['brute', 2.6]]) {
     await ensureCombat(1);
     r[type] = await page.evaluate(([type, dx]) => {
       const s = __scurry, { P, W } = s;
@@ -878,16 +878,18 @@ await check('P46-13: at 20 fps (50 ms sim steps) every damage frame still has it
 });
 
 // ---- roster: ghoul and bat never spawn in run mode ----
-await check('roster: ghoul and bat cannot spawn in run mode (direct, forced, splitters, summons)', async () => {
+await check('roster: ghoul, bat and tick cannot spawn in run mode (direct, forced, splitters, boss summons)', async () => {
   const r = await S(() => {
     const s = __scurry, { P } = s;
     const a = s.spawnEnemy('ghoul', P.x + 3, P.z, { plain: true, force: true });
     const b = s.spawnEnemy('bat', P.x - 3, P.z, { force: true });
     const c = s.spawnEnemy('ghoul', P.x + 3, P.z + 2);
-    const live = s.W.enemies.filter(e => !e.dead && (e.type === 'ghoul' || e.type === 'bat')).length;
-    return { a: !!a, b: !!b, c: !!c, live };
+    const t1 = s.spawnEnemy('tick', P.x + 2, P.z + 2, { plain: true, force: true });
+    const t2 = s.spawnEnemy('tick', P.x - 2, P.z - 2);
+    const live = s.W.enemies.filter(e => !e.dead && (e.type === 'ghoul' || e.type === 'bat' || e.type === 'tick')).length;
+    return { a: !!a, b: !!b, c: !!c, t1: !!t1, t2: !!t2, live };
   });
-  if (r.a || r.b || r.c || r.live) throw new Error('ghoul/bat spawned in run mode ' + JSON.stringify(r));
+  if (r.a || r.b || r.c || r.t1 || r.t2 || r.live) throw new Error('ghoul/bat/tick spawned in run mode ' + JSON.stringify(r));
 });
 
 // ---- P46-15: puddles ----
@@ -954,6 +956,51 @@ await check('P46-15: the boss phase II spit marks every landing (R38) before its
   });
   if (!r.pud) throw new Error('spit never produced a puddle ' + JSON.stringify(r));
   if (r.rings < 3 || r.lobs < 3 || r.bad) throw new Error('spit landings not all marked ' + JSON.stringify(r));
+});
+
+// ---- boss spray / missiles / egg lobs: R38 landing markers from the start of the wind-up ----
+await check('Boss spray, missiles and egg lobs: landing markers live from wind-up start, wind-up floor met, landings logged at 0 tolerance; no tick spawned', async () => {
+  await S(() => { __scurry.skipToBoss(); });
+  await page.waitForFunction(() => !!__scurry.G.boss && __scurry.G.state === 'play', null, { timeout: T(15000) });
+  const out = {};
+  for (const [id, kind] of [['spray', 'exterm'], ['missiles', 'exterm'], ['eggs', 'brood'], ['brood', 'brood']]) {
+    out[id] = await page.evaluate(async ([id, kind]) => {
+      const s = __scurry, { P, G, W } = s, b = G.boss;
+      s.god(true); s.clearAtkLog();
+      const kind0 = b.kind;
+      b.kind = kind; // the slice boss is the Maw; drive the exterm / brood attack lists on the same body
+      b.hp = b.maxHp * 0.3; b.phase = 2; b.invuln = 0; b.seq.length = 0; b.st = 'move'; b.hidden = false;
+      W.puddles.length = 0; W.eproj.length = 0;
+      for (const e of W.enemies) if (e !== b && !e.dead) { e.hp = 0; e.dead = true; }
+      b.x = P.x + 6; b.z = P.z; b.cd = 0; b.last = null; b.forceAtk = id;
+      let started = false, atStart = 0, launched = false;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 12000) {
+        await new Promise(r => requestAnimationFrame(r));
+        if (!started && b.st === 'wind') {
+          started = true;
+          atStart = s.activeMarkers().filter(m => m.kind === 'markerRing' && m.own && m.life > 0).length;
+        }
+        if (W.eproj.length) launched = true;
+        for (const e of W.enemies) if (e !== b && !e.dead && e.type === 'wasp') { e.hp = 0; e.dead = true; }
+        if (started && (id === 'brood' ? performance.now() - t0 > 2500 : launched && !W.eproj.length && b.st !== 'wind' && !b.seq.length)) break;
+      }
+      const lobs = s.atkLog().filter(x => x.kind === 'lob');
+      const kids = W.enemies.filter(e => e !== b && !e.dead);
+      for (const e of W.enemies) if (e !== b && !e.dead && e.type === 'wasp') { e.hp = 0; e.dead = true; }
+      const res = { started, atStart, launched, lobs: lobs.length, bad: lobs.filter(x => !x.ok || (x.wind != null && x.min != null && x.wind < x.min - 1e-6) || x.wind == null).length, winds: lobs.map(x => x.wind), spawned: kids.length, types: [...new Set(kids.map(e => e.type))] };
+      b.kind = kind0; b.cd = 1e9; b.seq.length = 0;
+      return res;
+    }, [id, kind]);
+  }
+  console.log('     boss volleys ' + JSON.stringify(out));
+  const bad = [];
+  for (const id of ['spray', 'missiles', 'eggs']) {
+    const o = out[id];
+    if (!o.started || o.atStart < 1 || !o.lobs || o.bad) bad.push({ id, ...o });
+  }
+  for (const id of ['eggs', 'brood']) if (!out[id].spawned || out[id].types.some(t => t !== 'roach')) bad.push({ id, ...out[id] });
+  if (bad.length) throw new Error(JSON.stringify(bad));
 });
 
 await check('QA: no run-mode damage outside a live marker (0 tolerance) across every scenario above', async () => {

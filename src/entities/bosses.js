@@ -122,7 +122,7 @@ function phaseUp(e, n) {
   warn(e.x, e.z, 7, 1.1, e.dmg * 1.2, { y: gy, kb: 1, col: 0xff2a60 });
   if (!isRunMode()) fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1); // run mode: the R38 warn() above is the only marker
   else onSliceBossPhase(e, n);
-  const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: 'tick', ratking: 'mawling' }[e.kind];
+  const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: isRunMode() ? 'roach' : 'tick', ratking: 'mawling' }[e.kind];
   for (let i = 0; i < 3 + n; i++) spawnEnemy(add, e.x + rand(-4, 4), e.z + rand(-4, 4), { plain: i > 0 });
   if (e.variant === 'brood') callBrood(e);
   if (e.kind === 'ratking' && n === 3) {
@@ -352,9 +352,9 @@ const AI = {
     if (e.cd > 0) return;
     const p = e.phase, dmg = e.dmg;
     choose(e, [
-      { id: 'spray', w: 3, tag: 'zone', go: () => { e.cd = 2; wait(e, 0.4, e => { const q = predictAt(e, 0.6, 0.3); for (let k = 0; k < 6; k++) later(e, k * 0.06, () => { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9) * rand(0.6, 1.1); lobAt(e, e.x + Math.sin(a) * r, P.y, e.z + Math.cos(a) * r, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2); }); }); } },
+      { id: 'spray', w: 3, tag: 'zone', go: () => { e.cd = 2; if (isRunMode()) { const q = predictAt(e, 0.6, 0.3), rr = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9), targets = []; for (let k = 0; k < 6; k++) { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = rr * rand(0.6, 1.1); targets.push({ x: e.x + Math.sin(a) * r, z: e.z + Math.cos(a) * r }); } lobVolley(e, 0.4, targets, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2, 0.06); return; } wait(e, 0.4, e => { const q = predictAt(e, 0.6, 0.3); for (let k = 0; k < 6; k++) later(e, k * 0.06, () => { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9) * rand(0.6, 1.1); lobAt(e, e.x + Math.sin(a) * r, P.y, e.z + Math.cos(a) * r, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2); }); }); } },
       { id: 'traps', w: 2.4, tag: 'punish', go: () => { e.cd = 2.3; for (let i = 0; i < 3 + p; i++) { const q = predictAt(e, 0.5 + i * 0.3, 0.6), x = q.x + rand(-1.5, 1.5), z = q.z + rand(-1.5, 1.5); warn(x, z, 1.5, 1.2, dmg * 1.3, { col: 0xffd040, all: true }); } } },
-      { id: 'missiles', w: 2.2, tag: 'zone', big: true, go: () => { e.cd = 2.8; wait(e, 0.35, e => { for (let i = 0; i < 4 + p; i++) later(e, i * 0.12, () => { const q = predictAt(e, 1.2, 0.5); lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 14, dmg, 0xff6a2a, 'fire', 1.8); }); }); } },
+      { id: 'missiles', w: 2.2, tag: 'zone', big: true, go: () => { e.cd = 2.8; if (isRunMode()) { const targets = []; for (let i = 0; i < 4 + p; i++) { const q = predictAt(e, 1.2, 0.5); targets.push({ x: q.x + rand(-2.5, 2.5), z: q.z + rand(-2.5, 2.5) }); } lobVolley(e, 0.35, targets, 14, dmg, 0xff6a2a, 'fire', 1.8, 0.12); return; } wait(e, 0.35, e => { for (let i = 0; i < 4 + p; i++) later(e, i * 0.12, () => { const q = predictAt(e, 1.2, 0.5); lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 14, dmg, 0xff6a2a, 'fire', 1.8); }); }); } },
       { id: 'snipe', w: 2.2, tag: 'gap', cost: 5, go: () => { e.cd = 2.4; e.snipe = 1.3 - 0.15 * p; } },
       { id: 'gun', w: 2.5, tag: 'zone', ok: p >= 2, go: () => { e.cd = 2.6; wait(e, 0.4, e => { for (let i = 0; i < 16; i++) later(e, i * 0.08, () => aimShot(e, 24, dmg * 0.35, 0xffe060, 0.9, rand(-0.12, 0.12), 0.6, lead(e, 24, 0.4))); }); } },
       { id: 'flame', w: 2, tag: 'close', ok: p >= 2, go: () => {
@@ -441,11 +441,12 @@ const AI = {
     if (e.cd > 0) return;
     const p = e.phase, dmg = e.dmg;
     choose(e, [
-      { id: 'brood', w: 2, tag: 'summon', cost: 3, go: () => { e.cd = 2.4; for (let i = 0; i < 3 + run.tier + p; i++) spawnEnemy('tick', e.x + rand(-2.5, 2.5), e.z + rand(-2.5, 2.5), { plain: true }); } },
+      { id: 'brood', w: 2, tag: 'summon', cost: 3, go: () => { e.cd = 2.4; const kid = isRunMode() ? 'roach' : 'tick'; for (let i = 0; i < 3 + run.tier + p; i++) spawnEnemy(kid, e.x + rand(-2.5, 2.5), e.z + rand(-2.5, 2.5), { plain: true }); } },
       { id: 'web', w: 2.5, tag: 'zone', go: () => { e.cd = 2.6; wait(e, 0.4, e => { ring(e, 18, 6.5, dmg * 0.5, 0xe8e0d0, G.time, 1, true); if (p >= 2) later(e, 0.4, () => ring(e, 18, 6.5, dmg * 0.5, 0xe8e0d0, G.time + 0.17, 1, true)); }); } },
       { id: 'webline', w: 2, tag: 'punish', go: () => { e.cd = 2.2; decree(e, 3 + p, 0.18, 2, dmg * 0.4, 0xe8e0d0, { slow: 1 }); } },
       { id: 'eggs', w: 2.2, tag: 'zone', ok: p >= 2, go: () => {
         e.cd = 2.8;
+        if (isRunMode()) { const targets = []; for (let i = 0; i < 3; i++) { const q = predictAt(e, 1, 0.5); targets.push({ x: q.x + rand(-2.5, 2.5), z: q.z + rand(-2.5, 2.5) }); } lobVolley(e, 0.35, targets, 11, dmg * 0.6, 0xf0e8c0, null, 2, 0, (x, z) => { for (let k = 0; k < 2; k++) spawnEnemy('roach', x + rand(-0.5, 0.5), z + rand(-0.5, 0.5), { plain: true }); }); return; }
         wait(e, 0.35, e => { for (let i = 0; i < 3; i++) { const q = predictAt(e, 1, 0.5); const g = lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 11, dmg * 0.6, 0xf0e8c0, null, 2); g.onLand = (x, z) => { for (let k = 0; k < 2; k++) spawnEnemy('tick', x + rand(-0.5, 0.5), z + rand(-0.5, 0.5), { plain: true }); }; } });
       } },
       { id: 'leap', w: 2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 2.5; pounceAt(e, 0.6, 0.8, 7, dmg * 1.5, 4.4, null, predictAt(e, 1.4)); } },
