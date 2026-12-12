@@ -200,6 +200,12 @@ export function nearFree(x, z, r = 0.6, reach = 4) {
   return null;
 }
 
+/** Nearest open-floor point to (x, z), searching out to 12 u (run-mode unstick from inside walls). */
+function nearestOpen(x, z) {
+  const p = nearFree(x, z, 0.6, 40);
+  return p ? { x: p[0], z: p[1] } : null;
+}
+
 // ---------- collision ----------
 const GROUND = { ground: true };
 /**
@@ -257,10 +263,16 @@ export function collideBody(b, prevY, R, H, isP) {
   if (b.y <= gy + 0.001 && b.vy <= 0 && gy - b.y <= 1.05) {
     if (!g || gy >= g.y) { b.y = gy; b.vy = 0; g = GROUND; }
   }
-  // Run mode: the rat can never end up under a walkable floor (a boss shove or knockback pushing it through a wall
-  // corner used to leave it below the floor, where it free-fell to the "Fell" reset and lost fall damage). Holes (-9)
-  // and water keep their own floors; anything below an open tile's floor is put back on top of it.
-  else if (isP && run.mode === 'run' && gy > -5 && b.y < gy - 0.05 && !solidFor(tAt(toG(b.x), toG(b.z)), isP)) { b.y = gy; b.vy = Math.max(0, b.vy); g = g || GROUND; }
+  // Run mode: the rat can never be under a floor. Inside a wall / solid tile (e.g. held next to the boss while it walks in
+  // through the corner wall, or shoved into one) the rat is put on the nearest open floor; under an open tile's floor it is
+  // put back on top of it. Otherwise it free-falls inside the wall down to the "Fell" reset and loses fall damage. Holes (-9)
+  // and water keep their own floors.
+  if (isP && run.mode === 'run' && gy > -5 && b.y < gy - 0.05) {
+    if (solidFor(tAt(toG(b.x), toG(b.z)), isP)) {
+      const spot = nearestOpen(b.x, b.z);
+      if (spot) { b.x = spot.x; b.z = spot.z; b.y = floorY(b.x, b.z, isP); b.vy = 0; b.vx = 0; b.vz = 0; g = g || GROUND; }
+    } else if (!g) { b.y = gy; b.vy = Math.max(0, b.vy); g = GROUND; }
+  }
   b.x = clamp(b.x, -M.half + 1, M.half - 1);
   b.z = clamp(b.z, -M.half + 1, M.half - 1);
   return g;

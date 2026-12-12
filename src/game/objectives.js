@@ -5,6 +5,7 @@
 //  - rescue: gnaw open three cages; the freed rats run home (they don't fight).
 //  - hold:   stand in the beacon's ring until it's lit, under waves of flyers.
 //  - hunt:   a gold thief rat runs off with your gold. Catch it three times.
+import { PAL } from '../render/palette.js';
 import * as THREE from 'three';
 import { rand, pick, PI2 } from '../core/util.js';
 import { G, P, W, run } from '../core/state.js';
@@ -98,10 +99,10 @@ export function setupObjective(info, force) {
     if (!s) s = spot(far[Math.floor(far.length * 0.6)] || start);
     const y = floorY(s.x, s.z), g = new THREE.Group();
     mk(Cy(0.12, 0.16, 2.6, 6), lam(0x5a6068, { map: metalTex }), 0, 1.3, 0, g);
-    const lamp = glow(0xff6a3a, 2.4, g, 2.7);
-    const ring = mk(new THREE.RingGeometry(3.6, 4, 28).rotateX(-PI2), new THREE.MeshBasicMaterial({ color: 0xff6a3a, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.06, 0, g);
+    const lamp = glow(PAL.cyan, 2.4, g, 2.7);
+    const ring = mk(new THREE.RingGeometry(3.6, 4, 28).rotateX(-PI2), new THREE.MeshBasicMaterial({ color: PAL.cyan, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.06, 0, g);
     ring.castShadow = false;
-    g.add(beam(0xff6a3a));
+    g.add(beam(PAL.cyan));
     g.position.set(s.x, y, s.z);
     world.add(g);
     Object.assign(o, { x: s.x, z: s.z, y, g, lamp, ring, p: 0, waveT: 3 });

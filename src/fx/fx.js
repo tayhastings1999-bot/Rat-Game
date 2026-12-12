@@ -28,6 +28,7 @@ export function fx(kind, x, y, z, R, col, life, ang = 0, op = 0.8) {
     const g = new THREE.Group();
     g.add(m);
     scene.add(g);
+    if (kind.startsWith('marker')) g.userData.marker = m.userData.marker = true; // QA colour scan: telegraph markers may use #FF7A1A
     f = { kind, g, m };
     fxs.push(f);
   }
@@ -96,6 +97,7 @@ function placePath(kind, x, y, z, dx, dz, length, width, col, life, op, grow) {
     const g = new THREE.Group();
     g.add(m);
     scene.add(g);
+    g.userData.marker = m.userData.marker = true;
     f = { kind, g, m };
     fxs.push(f);
   }

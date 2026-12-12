@@ -35,7 +35,7 @@ a{color:var(--gold)}a:hover{color:#ffd070}
 .bar.hp i{background:linear-gradient(180deg,#ff6a5a,#d8342c 55%,#7a1410)}
 .bar.ex{height:10px}.bar.ex span{font-size:8px}
 .bar.ex i{background:linear-gradient(180deg,#fff0a0,#e0a020 55%,#7a4a10)}
-.bar.ex.lit i{background:linear-gradient(180deg,#ffd0a0,#ff7a2a 55%,#8a2a10)}
+.bar.ex.lit i{background:var(--bone)} /* lit bar: PAL.bone, off the danger orange (telegraphs only) */
 .bar.en i{background:linear-gradient(180deg,#8fd0ff,#3a8fe0 55%,#1e4a90)}
 .bar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px}
 #slots{display:flex;gap:6px;margin-top:2px}

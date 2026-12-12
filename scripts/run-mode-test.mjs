@@ -257,30 +257,31 @@ await check('QA hooks report invincibility, latency, and an event log', async ()
 });
 
 await check('dodge travels 3.0 u and cooldown is 0.35 s; mid-dodge press is buffered', async () => {
-  const started = await S(() => {
-    const { P, G } = __scurry;
-    G.state = 'play'; G.god = true; G.qaHold = false;
-    __scurry.run.mut = {}; // a random pick (Ice Skid) would stretch the dodge
+  // Stepped on the held sim in fixed 1/120 s steps, so the result does not depend on frame timing or page load.
+  const r = await S(() => {
+    const s = __scurry, { P, G } = s;
+    G.state = 'play'; G.god = true;
+    s.run.mut = {}; // a random pick (Ice Skid) would stretch the dodge
+    const step = n => { for (let i = 0; i < n; i++) s.qa.stepRaw(1 / 120, 1 / 120); };
     P.facing = 0; P.x = 8; P.z = 8; P.y = 0.2; P.vx = P.vz = 0;
-    P.roll = 0; P.rollCd = 0; P.rollCharges = __scurry.run.dodgeMax || 1; P.flinch = 0;
-    __scurry.setDodgeDirHook(() => ({ x: 0, z: 1 }));
-    __scurry._x0 = P.x; __scurry._z0 = P.z; __scurry._t0 = __scurry.run.time;
-    return __scurry.tryStartDodge();
+    P.roll = 0; P.rollCd = 0; P.rollCharges = s.run.dodgeMax || 1; P.flinch = 0;
+    s.setDodgeDirHook(() => ({ x: 0, z: 1 }));
+    const x0 = P.x, z0 = P.z, t0 = s.run.time;
+    const started = s.tryStartDodge();
+    // Press during the last 0.12 s of the 0.35 s cooldown (still mid-dodge).
+    while (s.run.time < t0 + 0.26) step(1);
+    s.bufferInput('dodge'); s.tryStartDodge();
+    while (s.run.time < t0 + 0.32) step(1);
+    const mid = { dist: Math.hypot(P.x - x0, P.z - z0), roll: P.roll, t: s.run.time - t0 };
+    // Buffered press fires as soon as the 0.35 s cooldown allows.
+    let t1 = null;
+    for (let i = 0; i < 60 && t1 == null; i++) { step(1); if (P.roll > 0 && P.dodgeT0 > t0 + 0.3) t1 = P.dodgeT0 - t0; }
+    G.qaHold = false;
+    return { started, mid, t1 };
   });
-  if (!started) throw new Error('tryStartDodge failed to start');
-  // Press during the last 0.12 s of the 0.35 s cooldown (still mid-dodge).
-  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.26, null, { timeout: T(8000) });
-  await S(() => { __scurry.bufferInput('dodge'); __scurry.tryStartDodge(); });
-  await page.waitForFunction(() => __scurry.run.time >= __scurry._t0 + 0.32, null, { timeout: T(8000) });
-  const mid = await S(() => {
-    const { P } = __scurry;
-    return { dist: Math.hypot(P.x - __scurry._x0, P.z - __scurry._z0), roll: P.roll, t: __scurry.run.time - __scurry._t0 };
-  });
-  if (Math.abs(mid.dist - 3) > 0.08) throw new Error('dodge distance ' + mid.dist + ' (want 3.0) t=' + mid.t);
-  // Buffered press fires as soon as the 0.35 s cooldown allows.
-  await page.waitForFunction(() => __scurry.P.roll > 0 && __scurry.P.dodgeT0 > __scurry._t0 + 0.3, null, { timeout: T(8000) });
-  const again = await S(() => ({ t: __scurry.run.time - __scurry._t0, t0: __scurry.P.dodgeT0 - __scurry._t0 }));
-  if (again.t0 < 0.345 || again.t0 > 0.39) throw new Error('buffered second dodge started at ' + again.t0 + ' (want ~0.35)');
+  if (!r.started) throw new Error('tryStartDodge failed to start');
+  if (Math.abs(r.mid.dist - 3) > 0.08) throw new Error('dodge distance ' + r.mid.dist + ' (want 3.0) t=' + r.mid.t);
+  if (r.t1 == null || r.t1 < 0.345 || r.t1 > 0.39) throw new Error('buffered second dodge started at ' + r.t1 + ' (want ~0.35)');
 });
 
 await check('J on pause or mutation pick does not buffer an attack', async () => {
@@ -1006,6 +1007,116 @@ await check('Boss spray, missiles and egg lobs: landing markers live from wind-u
 await check('QA: no run-mode damage outside a live marker (0 tolerance) across every scenario above', async () => {
   const f = await S(() => (__scurry.atkFlags ? __scurry.atkFlags() : []).slice(0, 5));
   if (f.length) throw new Error(f.length + ' flagged: ' + JSON.stringify(f));
+});
+
+// ---- P46-17: held next to the boss: no damage, never under the floor, in every phase ----
+await check('P46-17: a rat held 0.5 u from the boss takes 0 damage over 5 s in every boss phase and never sinks below the floor', async () => {
+  await S(() => { __scurry.skipToBoss(); });
+  await page.waitForFunction(() => !!__scurry.G.boss && __scurry.G.state === 'play', null, { timeout: T(15000) });
+  const out = [];
+  for (const ph of [0.95, 0.6, 0.3]) {
+    out.push(await page.evaluate(async ph => {
+      const s = __scurry, { P, G, W } = s, b = G.boss;
+      b.hp = b.maxHp * ph;
+      // Let the phase change (and its telegraphed phase-up shockwave, which legitimately hits a rat next to the boss) finish first.
+      { const t1 = performance.now(); while (performance.now() - t1 < 2500) { await new Promise(r => requestAnimationFrame(r)); for (const e of W.enemies) if (e !== b && !e.dead) { e.hp = 0; e.dead = true; } b.cd = 99; } }
+      s.god(false); s.st.maxHp = 1e6; s.run.hp = 1e6;
+      const falls0 = s.run.falls || 0;
+      let minY = 9, lost = 0, hp = s.run.hp;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 5000) {
+        await new Promise(r => requestAnimationFrame(r));
+        for (const e of W.enemies) if (e !== b && !e.dead) { e.hp = 0; e.dead = true; }
+        b.cd = 99; P.x = b.x + 0.5; P.z = b.z; P.inv = 0;
+        minY = Math.min(minY, P.y);
+        if (s.run.hp < hp) lost += hp - s.run.hp;
+        hp = s.run.hp;
+      }
+      s.god(true);
+      return { ph, phase: b.phase, lost, minY, falls: (s.run.falls || 0) - falls0 };
+    }, ph));
+  }
+  const bad = out.filter(o => o.lost > 0 || o.minY < -0.05 || o.falls);
+  if (bad.length) throw new Error(JSON.stringify(out));
+});
+
+// ---- P46-18: knockback never cancels or stalls a wind-up; only a kill cancels it, with its marker ----
+await check('P46-18: after a knockback mid-wind-up the attack resolves on time on its locked marker and hits a rat inside it; a kill cancels attack and marker; no wind-up outlasts its time + 0.1 s', async () => {
+  const out = [];
+  for (const type of ['roach', 'mawling', 'shieldrat']) for (const mode of ['knock', 'kill']) {
+    await ensureCombat(1);
+    out.push(await page.evaluate(async ([type, mode]) => {
+      const s = __scurry, { P, W } = s;
+      for (const e of W.enemies) if (!e.dead) e.cd = 1e9;
+      W.puddles.length = 0; W.hazQ.length = 0; W.eproj.length = 0;
+      s.clearAtkLog();
+      s.god(false); s.st.maxHp = 1e6; s.run.hp = 1e6;
+      const e = s.spawnEnemy(type, P.x + 0.6, P.z, { plain: true, force: true });
+      e.hp = e.maxHp = 1e5;
+      const step = () => s.qa.stepRaw(1 / 60, 1 / 60);
+      let mk = null, tStart = 0, sched = 0, lock = null;
+      for (let i = 0; i < 600 && !mk; i++) { if (e.st === 'move' && e.cd > 0.2) e.cd = 0; step(); if (e.st === 'wind') { const m = s.activeMarkers().filter(m => m.kind === 'markerRing' && m.own); if (m.length) { mk = { x: m[0].x, z: m[0].z }; tStart = s.run.time; sched = e.tt; lock = e.atkLock ? { ...e.atkLock } : null; } } }
+      if (!mk) { s.G.qaHold = false; return { type, mode, err: 'no wind-up' }; }
+      P.x = mk.x - 0.05; P.z = mk.z; P.vx = P.vz = 0;
+      if (mode === 'knock') { e.kx = (e.kx || 0) - 6; e.vx = (e.vx || 0) - 6; }
+      else s.kill(e);
+      const hp0 = s.run.hp;
+      let tEnd = null, markerGoneAt = null, maxWind = 0;
+      for (let i = 0; i < 240; i++) {
+        step();
+        P.x = mk.x - 0.05; P.z = mk.z; P.vx = P.vz = 0; P.inv = 0;
+        if (mode === 'knock' && e.st === 'wind') maxWind = Math.max(maxWind, s.run.time - tStart);
+        if (tEnd == null && s.atkLog().some(a => a.who === type && a.kind !== 'hit')) tEnd = s.run.time - tStart;
+        if (markerGoneAt == null && !s.activeMarkers().some(m => m.kind === 'markerRing' && Math.hypot(m.x - mk.x, m.z - mk.z) < 0.05)) markerGoneAt = s.run.time - tStart;
+        if (mode === 'knock' && tEnd != null && i > 5) break;
+        if (mode === 'kill' && markerGoneAt != null) break;
+      }
+      const res = { type, mode, sched, tEnd, maxWind, markerGoneAt, lost: hp0 - s.run.hp, st: e.st, logged: s.atkLog().filter(a => a.who === type && a.kind !== 'hit').length };
+      if (!e.dead) { e.hp = 0; e.dead = true; }
+      s.G.qaHold = false; s.god(true);
+      return res;
+    }, [type, mode]));
+  }
+  const bad = [];
+  for (const o of out) {
+    if (o.err) { bad.push(o); continue; }
+    if (o.mode === 'knock') {
+      if (o.tEnd == null || o.tEnd > o.sched + 0.1 + 1 / 30) bad.push({ ...o, why: 'late or stalled' });
+      if (!(o.lost > 0)) bad.push({ ...o, why: 'rat inside marker not hit' });
+    } else {
+      if (o.logged || o.lost > 0) bad.push({ ...o, why: 'killed attacker still hit' });
+      if (o.markerGoneAt == null || o.markerGoneAt > 0.25) bad.push({ ...o, why: 'marker not removed with the kill' });
+    }
+  }
+  console.log('     P46-18 ' + JSON.stringify(out));
+  if (bad.length) throw new Error(JSON.stringify(bad));
+});
+
+// ---- colours: no near-#FF7A1A outside telegraphs ----
+await check('colours: run mode shows no near-#FF7A1A colour outside telegraph markers (scene materials, sprites, HUD)', async () => {
+  const src = await (await import('node:fs/promises')).readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  const css = src.split('\n').filter(l => /ff7a2a|ff7a1a/i.test(l) && !l.includes('#invDebug') && !/--orange:/.test(l) && !/telegraph|marker/i.test(l));
+  const r = await S(() => {
+    const s = __scurry, bad = [];
+    const near = hex => { const R = hex >> 16 & 255, G = hex >> 8 & 255, B = hex & 255; return Math.abs(R - 255) < 28 && Math.abs(G - 122) < 30 && Math.abs(B - 26) < 30; };
+    s.scene.traverse(o => {
+      if (!o.visible) return;
+      if (o.userData && o.userData.marker) return;
+      if (o.parent && o.parent.userData && o.parent.userData.marker) return;
+      for (let a = o; a; a = a.parent) if (a.userData && a.userData.bulk) return; // the tank's own eye glow (0xff6a2a) is character art, reported separately
+      const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of ms) if (m.color && near(m.color.getHex()) && m.opacity > 0.05) bad.push({ name: o.name || o.type, hex: m.color.getHex().toString(16) });
+    });
+    const hud = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(el);
+      if (el.id === 'invDebug') continue;
+      const txt = cs.backgroundImage + ' ' + cs.backgroundColor + ' ' + cs.color + ' ' + cs.borderColor;
+      if (/rgb\(255, 122, (26|42)\)/.test(txt) && el.offsetParent !== null) hud.push(el.id || el.className);
+    }
+    return { bad: bad.slice(0, 6), hud: hud.slice(0, 6) };
+  });
+  if (css.length || r.bad.length || r.hud.length) throw new Error(JSON.stringify({ css, ...r }));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
