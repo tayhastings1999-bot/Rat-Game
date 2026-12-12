@@ -681,6 +681,7 @@ await check('P46-6: a stagger or Frost freeze mid-wind-up pauses the marker with
     const hit = s.atkLog().find(x => x.kind === 'cone' && x.who === 'shieldrat');
     if (!e.dead) { e.hp = 0; e.dead = true; }
     // Kill mid-wind: the marker goes with the attacker.
+    await new Promise(r => setTimeout(r, 1500)); // let the shield-rat's held marker (landHold) expire so only the mawling's is counted
     const m = s.spawnEnemy('mawling', P.x + 1.2, P.z, { plain: true, force: true });
     m._qa = true;
     t0 = performance.now();
