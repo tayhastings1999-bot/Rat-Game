@@ -109,6 +109,7 @@ export function menu() {
   G.state = 'menu';
   $('hud').style.display = 'none';
   $('bossWrap').style.display = 'none';
+  document.getElementById('runHud')?.classList.add('hide');
   resetObj(run, { cls: DEFAULT_CLASS, tier: 0, time: 0, nests: 0, mods: [], level: 1, dmgBy: {}, layer: 'surface', district: 0, sewerIdx: 0 });
   resetObj(st, freshStats(DEFAULT_CLASS));
   setupWorld('MENU');

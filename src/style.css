@@ -288,3 +288,32 @@ body:not(.playing) #colonyHud{display:none}
 #invDebug.on{color:#ff7a1a;border-color:#ff7a1a}
 .mutate-panel .mutate-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .mutate-panel .card .key{margin-right:8px}
+
+/* ---- Run mode (Bite, Mutate, Escape): pick / doors / summary / run strip ---- */
+.rcard{border-color:var(--rc)!important;box-shadow:inset 0 0 0 2px var(--rc)}
+.rcard[data-rarity="epic"]{box-shadow:inset 0 0 0 2px var(--rc),0 0 24px -4px var(--rc)}
+.rcard .syn{display:block;margin-top:8px;font-size:11px;color:var(--sc)}
+.rcard .role i{font-style:normal;opacity:.7;margin-left:4px}
+.rchip{display:inline-block;padding:1px 6px;border:1px solid var(--c);color:var(--c);font-size:11px;letter-spacing:.04em;margin:1px 2px}
+.rdoor{min-height:170px;text-align:left}
+.rdoor .ricon{display:block;font-size:42px;line-height:1;margin:6px 0;color:var(--bone)}
+.rdoor.elite{box-shadow:inset 0 0 0 2px var(--bone),0 0 26px -6px var(--bone)}
+.rstats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.rstats div{display:flex;flex-direction:column;align-items:center;padding:8px;border:1px solid rgba(232,228,218,.18)}
+.rstats b{font-family:'Bungee';font-weight:400;font-size:clamp(20px,2.4vw,32px);color:var(--bone)}
+.rstats span{font-size:12px;color:var(--dim)}
+.rshop .cards{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.rbuy[disabled]{opacity:.45}
+#runHud{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;z-index:5;text-align:center}
+#runHud.hide{display:none}
+#runHud .rh-room{font-size:13px;letter-spacing:.08em;color:var(--bone);text-shadow:0 2px 0 #0b0a10}
+#runHud .rh-cheese{font-size:11px;color:#ffd21f;text-shadow:0 2px 0 #0b0a10}
+#runHud .rh-muts{display:flex;gap:4px}
+#runHud .rh-muts i{font-style:normal;font-size:10px;width:22px;height:22px;display:grid;place-items:center;border:2px solid var(--c);color:var(--c);background:rgba(11,10,16,.7);font-family:'Silkscreen',monospace}
+#runHud .rh-combo{position:fixed;right:24px;top:34vh;transform:none;display:flex;flex-direction:column;align-items:flex-end}
+#runHud .rh-combo b{font-family:'Bungee';font-weight:400;font-size:clamp(34px,4vw,58px);line-height:1;color:var(--bone);-webkit-text-stroke:2px #0b0a10;paint-order:stroke fill;animation:rhpop .18s ease-out}
+#runHud .rh-combo span{font-size:11px;color:var(--bone)}
+#runHud .rh-combo.t1 b{color:#ffd21f}
+#runHud .rh-combo.t2 b{color:#ff3b30}
+#runHud .rh-combo.t3 b{color:#b6ff3b;text-shadow:0 0 18px rgba(182,255,59,.6)}
+@keyframes rhpop{0%{transform:scale(1.35)}100%{transform:scale(1)}}

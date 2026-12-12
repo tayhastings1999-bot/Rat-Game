@@ -60,6 +60,8 @@ function mobColor(e) {
   if (e.hidden) return tmpC.setRGB(1.4, 0.8, 2.4);
   if (e.rage > 0) return tmpC.setRGB(1.8, 0.9, 0.35);
   if (e.wind > 0 || e.tel > 0) { const c = TK_RGB[e.tk] || TK_RGB.melee, f = 0.8 + 0.25 * Math.sin(t * 40); return tmpC.setRGB(c[0] * f, c[1] * f, c[2] * f); }
+  if (e.freezeT > 0) return tmpC.setRGB(0.9, 1.7, 2.3); // frozen (run-mode Frost mutations)
+  if (e.shieldHp > 0) return tmpC.setRGB(1.6, 1.55, 1.45); // Shielded elite: bone shield up
   if (e.recov > 0) return tmpC.setRGB(1.35, 1.5, 1.75); // overextended: open for a punish
   if (P.scent) return tmpC.setRGB(2.3, 1.05, 0.3);
   if (e.bT > 0) return tmpC.setRGB(1.6, 0.8, 0.4);
@@ -130,7 +132,7 @@ export function sync(dt) {
     IMB[e.type].setMatrixAt(i, dummy.matrix);
     IMG[e.type].setMatrixAt(i, dummy.matrix);
     IMB[e.type].setColorAt(i, mobColor(e));
-    if ((e.corrupt || e.ward > 0 || e.hexT > 0) && rings < 120) {
+    if ((e.corrupt || e.champion || e.ward > 0 || e.hexT > 0) && rings < 120) {
       const gy = e.fly ? floorY(e.x, e.z) : e.y;
       dummy.position.set(e.x, gy + 0.08, e.z);
       dummy.rotation.set(0, G.time * 2, 0);

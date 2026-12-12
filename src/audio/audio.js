@@ -2,8 +2,9 @@
 // soundtrack — a distorted boom-bap drum loop with stuttering trap hi-hat
 // rolls and a discordant synth bass. Intensity rises with combat and bosses.
 import { rand, chance, pick } from '../core/util.js';
-import { settings } from '../core/state.js';
-import { initStems, stemsOn, updateStems, stemMode, stems, BAR } from './stems.js';
+import { settings, run } from '../core/state.js';
+import { initStems, stemsOn, updateStems, stemMode, stems, BAR, muteStems } from './stems.js';
+import { initRunMusic, runMusicLive, tickRunMusic, setRunMusic } from './runMusic.js';
 
 let AC = null, master = null, sfxBus = null, musicBus = null, verb = null, noiseBuf = null, drumBus = null, bassBus = null, ambGain = null;
 const sfxLast = {};
@@ -143,7 +144,7 @@ export function ping(warm = 0) {
 const GAP = { squeak: 70, bark: 600, bell: 500, clank: 70, rattle: 400, heal: 300, hit: 40, pickup: 45, shoot: 70, slash: 80, kill: 45, chew: 110, boom: 90, zap: 90, splat: 120 };
 // Combat feel hooks (heartbeat, killPop, hit, kill, bossDeath) live in fx/feelEvents.js
 // (onFeelEvent). Subscribe here later; this file stays procedural and adds no audio files.
-export function sfx(n) {
+export function sfx(n, v = 0) {
   if (!audioReady()) return;
   const now = performance.now();
   if (now - (sfxLast[n] || 0) < (GAP[n] || 0)) return;
@@ -178,6 +179,11 @@ export function sfx(n) {
     case 'clank': tone(1400, 1100, 0.18, 'square', 0.05); tone(2100, 1700, 0.14, 'triangle', 0.05); nz(5000, 3, 0.1, 0.12); break;
     case 'rattle': for (let i = 0; i < 4; i++) nz(rand(500, 900), 2, 0.05, 0.12, 'bandpass', false, AC.currentTime + i * 0.06); break;
     case 'heal': [392, 466, 587].forEach((f, i) => tone(f, f * 0.98, 0.7, 'sine', 0.05, true, AC.currentTime + i * 0.05)); break;
+    // Run-mode combo blip: pitch climbs a semitone per kill in the chain (v = combo count).
+    case 'combo': { const f = 330 * Math.pow(2, Math.min(24, v) / 12); tone(f, f * 1.5, 0.09, 'square', 0.045); tone(f * 2, f * 3, 0.07, 'triangle', 0.03); break; }
+    case 'comboTier': [0, 4, 7, 12].forEach((s, i) => { const f = 440 * Math.pow(2, (s + Math.min(12, v)) / 12); tone(f, f, 0.16, 'square', 0.05, true, AC.currentTime + i * 0.045); }); break;
+    case 'comboBreak': tone(520, 130, 0.3, 'sawtooth', 0.06); break;
+    case 'bigKill': tone(60, 28, 0.9, 'sawtooth', 0.22, true); nz(180, 0.6, 0.8, 0.4, 'lowpass', true); nz(2400, 1, 0.25, 0.18, 'bandpass', true); break;
     case 'buy': tone(660, 990, 0.12, 'square', 0.06); tone(990, 1320, 0.14, 'square', 0.05, false, AC.currentTime + 0.08); break;
   }
 }
@@ -435,6 +441,9 @@ function playBossStep(s, t, stepLen) {
 function scheduleMusic() {
   if (!AC || AC.state !== 'running') return;
   initStems(AC, musicBus); // lazy: switching procedural -> v3 later loads the stems (no-op once loading)
+  initRunMusic(AC, musicBus); // run mode's v4 score, only when switched on (no-op otherwise / once loading)
+  if (runMusicLive() && run.mode === 'run') { muteStems(); tickRunMusic(); return; } // v4 replaces the score in run mode
+  if (runMusicLive()) { setRunMusic('off', 0, false); tickRunMusic(); } // left run mode: v4 fades out
   stemMode(); // stems loaded but musicMode switched away: silence them
   // Soundtrack v3: the stems carry the music; the procedural score only plays as the fallback.
   if (stemsOn()) {

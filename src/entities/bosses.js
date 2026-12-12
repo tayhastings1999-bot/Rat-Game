@@ -24,7 +24,7 @@ import { openGate, checkUnlocks } from '../game/flow.js';
 import { creatureMesh } from '../render/pools.js';
 import { BOSS_VARIANTS } from '../data/levels.js';
 import { TUNE } from '../tuning.js';
-import { isRunMode, onSliceBossDeath } from '../game/runMode.js';
+import { isRunMode, onSliceBossDeath, onSliceBossPhase } from '../game/runMode.js';
 
 /** "and Brood" variants call the zone's families in around them. */
 function callBrood(e) {
@@ -121,6 +121,7 @@ function phaseUp(e, n) {
   const gy = floorY(e.x, e.z);
   warn(e.x, e.z, 7, 1.1, e.dmg * 1.2, { y: gy, kb: 1, col: 0xff2a60 });
   if (!isRunMode()) fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1); // run mode: the R38 warn() above is the only marker
+  else onSliceBossPhase(e, n);
   const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: 'tick', ratking: 'mawling' }[e.kind];
   for (let i = 0; i < 3 + n; i++) spawnEnemy(add, e.x + rand(-4, 4), e.z + rand(-4, 4), { plain: i > 0 });
   if (e.variant === 'brood') callBrood(e);

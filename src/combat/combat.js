@@ -29,7 +29,7 @@ import { scabDown } from '../game/personality.js';
 import { die } from '../ui/screens.js';
 import { tryParry } from '../game/signature.js';
 import { turboGain } from '../game/turbo.js';
-import { isRunMode, cancelGnaw, frenzyMul } from '../game/runMode.js';
+import { isRunMode, cancelGnaw, frenzyMul, sliceDmgMul, sliceAbsorb, sliceFreeze, onSliceHit, onSliceKill, onSliceHurt } from '../game/runMode.js';
 import { dropVial, popVialsAt } from '../game/vials.js';
 import { dropFood, breakFoodAt } from '../game/food.js';
 import { lowHealth } from '../game/announcer.js';
@@ -104,10 +104,11 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (e.recov > 0 && !e.boss) { d *= 1.25; if (!e.openShown) { e.openShown = true; dnum(e.x, e.y + e.h + 0.6, e.z, 'OPEN', 'crit'); } } // punish the overextension
   if (e.boss) d *= onBossHit(e, d) * (e.armored || 1); // exposed bosses take more; bursts break their poise; iron-hided variants less
   if (isRunMode()) {
-    d *= frenzyMul().dmg * (run.mutDmg || 1);
+    d *= frenzyMul().dmg * (run.mutDmg || 1) * sliceDmgMul(e);
     if (run.mut && run.mut.shatter && src === 'primary' && (e.freezeT || 0) > 0) d *= 2;
   }
   d = Math.max(1, Math.round(d));
+  if (isRunMode()) d = sliceAbsorb(e, d); // Shielded elites: the bone shield soaks it first
   e.hp -= d;
   const F = TUNE.feel;
   e.flash = F.flashHit;
@@ -132,13 +133,11 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (isRunMode() && run.mut) {
     if (run.mut.acidBolt && src === 'primary' && !e.dead) {
       const A = TUNE.runMode.mut;
-      puddle('acid', e.x, e.z, A.acidR, A.acidT, 'p');
+      puddle('acid', e.x, e.z, A.acidR * (run.syn && run.syn.on.virulent ? TUNE.runMode.syn.virulent : 1), A.acidT, 'p');
     }
-    if (run.mut.coldSnap && src === 'special') {
-      e.freezeT = Math.max(e.freezeT || 0, TUNE.runMode.mut.freezeT);
-      e.stun = Math.max(e.stun || 0, TUNE.runMode.mut.freezeT);
-    }
+    if (run.mut.coldSnap && src === 'special') sliceFreeze(e, TUNE.runMode.mut.freezeT);
   }
+  if (isRunMode()) onSliceHit(e, d, src);
   if (e.hp <= 0) kill(e);
   else maybeFlee(e);
 }
@@ -181,7 +180,7 @@ export function hurtP(d, from, raw) {
     if (from.corrupt === 'leech' && !from.dead) { from.hp = Math.min(from.maxHp, from.hp + from.maxHp * 0.12); puff(from.x, from.y + from.h * 0.6, from.z, 0xd02040, 6, 2); }
   }
   blood(P.x, P.y + 0.5, P.z, 0xa01010, null, raw ? 2 : 6);
-  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); applyHitStop(G, TUNE.feel.hitStopHurt); streakBreak(); }
+  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); applyHitStop(G, TUNE.feel.hitStopHurt); streakBreak(); if (isRunMode()) onSliceHurt(); }
   onLowHp();
   lowHealth();
   if (run.hp <= 0) die();
@@ -211,12 +210,15 @@ export function kill(e) {
   decal(e.x, floorY(e.x, e.z) + 0.01, e.z, rand(GR.decalMin, GR.decalMax) * (big ? GR.decalBig : 1) * (e.sc || 1), e.blood);
   killPop(e.x, e.y + e.h * 0.5, e.z, e.blood, big);
   feelEvent(e.boss ? 'bossDeath' : 'kill', { boss: !!e.boss, elite: !!e.elite });
-  if (isRunMode() && run.mut && run.mut.bloatBurst && run.frenzyT > 0 && !e.boss && !G._bursting) {
+  if (isRunMode()) onSliceKill(e); // combo, cheese, kill mutations, elite moments
+  if (isRunMode() && run.mut && run.mut.bloatBurst && run.frenzyT > 0 && !e.boss && (G._burstDepth || 0) < TUNE.runMode.mut.burstChain) {
+    // Bloat Burst chains: a burst kill can burst again, a few links deep.
     const B = TUNE.runMode.mut;
-    G._bursting = true;
+    G._burstDepth = (G._burstDepth || 0) + 1;
     puff(e.x, e.y + e.h * 0.4, e.z, 0x8e9a70, 10, 3);
+    boom(e.x, e.y + e.h * 0.4, e.z, B.burstR * 0.8, 0x8e9a70);
     aoe(e.x, e.y, e.z, B.burstR, B.burstDmg, 4, 'special');
-    G._bursting = false;
+    G._burstDepth--;
   }
   // Small fry die with a short ragdoll tumble (sync.js) and lose a few chunks now.
   const rag = !e.boss && !e.pred && !e.mesh && !e.rival && e.type !== 'nest';

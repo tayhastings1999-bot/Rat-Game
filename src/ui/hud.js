@@ -82,7 +82,7 @@ function playerPanels() {
     const name = C.name.split(' ').pop().toUpperCase();
     const frenzyOn = r.mode === 'run';
     const tb = frenzyOn
-      ? Math.max(0, Math.min(100, (r.frenzyT > 0 ? (r.frenzyT / (TUNE.runMode.frenzy.duration || 6)) : (r.frenzy || 0) / (TUNE.runMode.frenzy.max || 100)) * 100))
+      ? Math.max(0, Math.min(100, (r.frenzyT > 0 ? (r.frenzyT / (r.frenzyDur || TUNE.runMode.frenzy.duration || 6)) : (r.frenzy || 0) / (TUNE.runMode.frenzy.max || 100)) * 100))
       : Math.max(0, Math.min(100, (r.turbo || 0) / TUNE.turbo.segments * 100));
     const hot = frenzyOn ? (r.frenzyT || 0) > 0 : (r.streak || 0) > TUNE.turbo.streak.minHits;
     const state = q.out ? 'OUT' : q.downed ? `DOWN ${Math.max(0, Math.ceil(TUNE.coop.downTime - (q.downT || 0)))}s` : '';

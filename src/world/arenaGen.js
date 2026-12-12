@@ -1,6 +1,7 @@
 // Short placeholder arenas for the Bite, Mutate, Escape slice, built from
 // existing tile ids (walls, floor, grass, road, a water gutter, metal pillars).
 import { M, allocMap, gi, TL, WH } from './grid.js';
+import { TRIMS } from '../game/runRooms.js';
 
 const SIZE = 20;
 const ROOM = { x: 4, y: 4, w: 12, h: 12, cx: 10, cy: 10 };
@@ -29,6 +30,20 @@ function paint(kind, trim) {
     // A one-tile water gutter along the south interior, using the sewer water tile.
     for (let gx = x + 2; gx < x + w - 2; gx++) M.grid[gi(gx, y + h - 2)] = TL.WATER;
   }
+  if (trim === 'ring') {
+    // A water moat ring around a central island, open at the four midpoints.
+    const x0 = x + 3, x1 = x + w - 4, y0 = y + 3, y1 = y + h - 4; // inside the spawn pads
+    for (let gx = x0; gx <= x1; gx++) for (const gz of [y0, y1]) if (Math.abs(gx - (x + w / 2)) > 1) M.grid[gi(gx, gz)] = TL.WATER;
+    for (let gz = y0; gz <= y1; gz++) for (const gx of [x0, x1]) if (Math.abs(gz - (y + h / 2)) > 1) M.grid[gi(gx, gz)] = TL.WATER;
+  }
+  if (trim === 'cross') {
+    // Four pillars in a plus around the centre plus the corner pillars: lanes to kite through.
+    const cx = x + (w >> 1), cy = y + (h >> 1);
+    for (const [gx, gz] of [[cx, cy - 3], [cx, cy + 2], [cx - 3, cy], [cx + 2, cy], [x + 2, y + 2], [x + w - 3, y + 2], [x + 2, y + h - 3], [x + w - 3, y + h - 3]]) {
+      M.grid[gi(gx, gz)] = TL.METAL;
+      M.hgt[gi(gx, gz)] = 1.6;
+    }
+  }
   const room = { ...ROOM };
   return {
     rooms: [room],
@@ -44,10 +59,7 @@ function paint(kind, trim) {
   };
 }
 
-// 4 wave rooms + a boss room. Each uses a different mix of existing tiles.
-const TRIMS = ['plain', 'grass', 'pillars', 'channel', 'plain'];
-
-/** Build arena `index` (0–3 = wave rooms, 4 = boss). */
+/** Build arena `index` (0–5 = Act 1 rooms, 6 = boss); trims come from runRooms.js. */
 export function genArena(index = 0) {
   const i = Math.max(0, Math.min(TRIMS.length - 1, index | 0));
   return paint('sewer', TRIMS[i]);
