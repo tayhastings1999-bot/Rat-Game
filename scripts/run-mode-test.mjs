@@ -13,9 +13,19 @@ let fail = 0;
 const ok = (name, c, extra = '') => { console.log(`${c ? 'ok  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); if (!c) fail++; };
 
 const ids = MUTATIONS.map(m => m.id);
-ok('placeholder mutations are Rat 3\'s week-2 six',
+ok('mutation pool is Rat 3\'s 12 (4 per strain) with rarity tiers',
   ['acidBolt', 'bloatBurst', 'bloodthirst', 'redRush', 'coldSnap', 'shatter'].every(id => ids.includes(id))
-  && MUTATIONS.length === 6);
+  && MUTATIONS.length === 12 && ['rot', 'blood', 'frost'].every(k => MUTATIONS.filter(m => m.strain === k).length === 4)
+  && MUTATIONS.every(m => ['common', 'rare', 'epic'].includes(m.rarity)));
+{
+  const { synergyFor } = await import('../src/data/mutations.js');
+  const a = synergyFor(['acidBolt', 'rottenFeast']), b = synergyFor(['coldSnap', 'iceSkid', 'shatter']);
+  ok('strain synergies switch on at 2 and 3 picks', a.on.virulent && !a.on.plague && b.on.deepChill && b.on.permafrost);
+  const { rollDoors, ROOMS } = await import('../src/game/runRooms.js');
+  ok('Act 1 has 6 rooms; doors offer 2 different rewards, none before the boss',
+    ROOMS.length === 6 && TUNE.runMode.rooms === 6 && rollDoors(5, 1).length === 0
+    && Array.from({ length: 30 }, (_, i) => rollDoors(i % 5, 1)).every(d => d.length === 2 && d[0].reward !== d[1].reward));
+}
 ok('TUNE.runMode dodge / gnaw / buffer match the feel pass',
   TUNE.runMode.dodge.time === 0.32 && TUNE.runMode.dodge.invStart === 0.04 && TUNE.runMode.dodge.invEnd === 0.24
   && TUNE.runMode.dodge.dist === 3 && TUNE.runMode.gnaw.lunge + TUNE.runMode.gnaw.chomp + TUNE.runMode.gnaw.recover === 0.35
@@ -214,6 +224,8 @@ await check('clearing Drain Mouth (roach / mawling / brute) opens a 1-of-3 pick 
 await check('picking a mutation then skipToBoss reaches the boss room', async () => {
   const picked = await S(() => __scurry.pickMutation(0));
   if (!picked) throw new Error('pickMutation(0) failed');
+  const door = await S(() => ({ phase: __scurry.run.slice.phase, n: __scurry.doors().length, ok: __scurry.chooseDoor(0) }));
+  if (door.phase !== 'doors' || door.n !== 2 || !door.ok) throw new Error('door choice ' + JSON.stringify(door));
   await page.waitForFunction(() => __scurry.G.state === 'play', null, { timeout: T(10000) });
   const mid = await S(() => ({ room: __scurry.run.slice.room, picks: (__scurry.run.slice.picks || []).slice(), phase: __scurry.run.slice.phase }));
   if (!mid.picks.length) throw new Error('pick was not recorded ' + JSON.stringify(mid));
@@ -221,7 +233,7 @@ await check('picking a mutation then skipToBoss reaches the boss room', async ()
   await page.waitForFunction(() => (__scurry.run.slice && __scurry.run.slice.phase === 'boss') || !!__scurry.G.boss, null, { timeout: T(15000) });
   const end = await S(() => ({ phase: __scurry.run.slice.phase, room: __scurry.run.slice.room, boss: !!(__scurry.G.boss), name: __scurry.G.boss && __scurry.G.boss.name, zone: document.getElementById('zoneName')?.textContent }));
   if (end.phase !== 'boss' && !end.boss) throw new Error('did not reach the boss ' + JSON.stringify(end));
-  if (end.room < 4) throw new Error('boss room index should be 4, got ' + end.room);
+  if (end.room < 6) throw new Error('boss room index should be 6, got ' + end.room);
 });
 
 await check('QA hooks report invincibility, latency, and an event log', async () => {
@@ -241,6 +253,7 @@ await check('dodge travels 3.0 u and cooldown is 0.35 s; mid-dodge press is buff
   const started = await S(() => {
     const { P, G } = __scurry;
     G.state = 'play'; G.god = true; G.qaHold = false;
+    __scurry.run.mut = {}; // a random pick (Ice Skid) would stretch the dodge
     P.facing = 0; P.x = 8; P.z = 8; P.y = 0.2; P.vx = P.vz = 0;
     P.roll = 0; P.rollCd = 0; P.rollCharges = __scurry.run.dodgeMax || 1; P.flinch = 0;
     __scurry.setDodgeDirHook(() => ({ x: 0, z: 1 }));
@@ -280,10 +293,11 @@ await check('J on pause or mutation pick does not buffer an attack', async () =>
   if (mut.attack || mut.buf) throw new Error('J during mutation pick was recorded ' + JSON.stringify(mut));
 });
 
+const __scurry_landHold = TUNE.runMode.tel.landHold;
 await check('R38 markers: slam 3.9 u, charge path, pounce lasts through landing; no legacy rings', async () => {
   // Back to play if we left on the pick screen.
   await S(() => {
-    if (__scurry.G.state !== 'play') { __scurry.pickMutation?.(0); }
+    if (__scurry.G.state !== 'play') { __scurry.pickMutation?.(0); __scurry.chooseDoor?.(0); }
   });
   await page.waitForFunction(() => __scurry.G.state === 'play', null, { timeout: T(8000) });
   await S(() => {
@@ -316,7 +330,7 @@ await check('R38 markers: slam 3.9 u, charge path, pounce lasts through landing;
   });
   if (snap.slamN < 1 || snap.slamR !== 3.9) throw new Error('slam marker ' + JSON.stringify(snap));
   if (snap.pathN < 1 || Math.abs(snap.pathLen - 17 * 0.85) > 0.05) throw new Error('charge path ' + JSON.stringify(snap));
-  if (snap.pounceN < 1 || snap.pounceMax < 0.4 + 0.42 - 1e-6) throw new Error('pounce duration ' + JSON.stringify(snap));
+  if (snap.pounceN < 1 || snap.pounceMax < 0.4 + 0.42 + __scurry_landHold - 1e-6) throw new Error('pounce duration ' + JSON.stringify(snap));
   if (snap.legacy.length) throw new Error('legacy telegraphs in run mode: ' + JSON.stringify(snap.legacy));
   if (snap.badCol.length) throw new Error('non-R38 marker colours ' + snap.badCol.join(','));
 });
@@ -441,6 +455,37 @@ await check('run-mode rings and glow tints do not use #FF7A1A outside telegraph 
   if (snap.ringDanger.length) throw new Error('status ring used #FF7A1A ' + JSON.stringify(snap.ringDanger));
   if (snap.glowDanger) throw new Error('enemy glow tint used #FF7A1A');
   if (snap.tel !== 0xff7a1a || !snap.markEdge) throw new Error('telegraph edge should stay #FF7A1A ' + JSON.stringify(snap));
+});
+
+await check('elites, combo, reroll, run summary, cheese bank and a sub-3 s restart', async () => {
+  await S(() => { __scurry.runMeta.reset(); __scurry.startRun('tank', { mode: 'run' }); });
+  await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.slice.room === 0, null, { timeout: T(15000) });
+  const el = await S(() => { const { P } = __scurry; const e = __scurry.spawnElite('brute', 'shielded', [P.x + 4, P.z]); const r = { champ: e.champion, shield: e.shieldHp > 0, bone: __scurry.statusRingColors().includes(__scurry.PAL.bone) }; __scurry.sync(0); r.bone = __scurry.statusRingColors().includes(__scurry.PAL.bone); __scurry.kill(e); return r; });
+  if (!el.champ || !el.shield || !el.bone) throw new Error('elite ' + JSON.stringify(el));
+  const c = await S(() => __scurry.combo());
+  if (!(c.combo >= 1)) throw new Error('combo did not count the kill ' + JSON.stringify(c));
+  await S(() => __scurry.skipToPick());
+  const rr = await S(() => { const a = __scurry.run.slice.choices.slice(); const ok = __scurry.rerollPick(); const b = __scurry.run.slice.choices.slice(); return { ok, again: __scurry.rerollPick(), fresh: b.every(id => !a.includes(id)), locked: b.filter(id => !__scurry.runMeta.pool().includes(id)) }; });
+  if (!rr.ok || rr.again || !rr.fresh || rr.locked.length) throw new Error('reroll ' + JSON.stringify(rr));
+  await S(() => { __scurry.G.god = false; __scurry.G.state = 'play'; __scurry.run.hp = 1; __scurry.hurtP(50, null, true); });
+  await page.waitForFunction(() => !!document.querySelector('.run-summary'), null, { timeout: T(8000) });
+  const meta = await S(() => __scurry.runMeta.load());
+  if (meta.runs !== 1 || !(meta.cheese > 0)) throw new Error('cheese not banked ' + JSON.stringify(meta));
+  const t0 = Date.now();
+  await S(() => __scurry.restartSlice());
+  await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.slice.room === 0 && !__scurry.run.slice.banked, null, { timeout: T(8000) });
+  if (Date.now() - t0 > 3000) throw new Error('restart took ' + (Date.now() - t0) + ' ms');
+  await S(() => __scurry.god(true));
+});
+
+await check('hero model is freed on restart: renderer geometries stay flat', async () => {
+  const g0 = await S(() => __scurry.renderer.info.memory.geometries);
+  for (let i = 0; i < 2; i++) {
+    await S(() => __scurry.restartSlice());
+    await page.waitForTimeout(1200);
+  }
+  const g1 = await S(() => __scurry.renderer.info.memory.geometries);
+  if (g1 - g0 > 10) throw new Error('geometries grew ' + g0 + ' -> ' + g1);
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });

@@ -5,7 +5,7 @@
 import { $, rand } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { TUNE } from '../tuning.js';
-import { MUTATIONS, mutationById, synergyFor, SYNERGY } from '../data/mutations.js';
+import { mutationById, synergyFor, SYNERGY } from '../data/mutations.js';
 import { genArena, arenaRoom } from '../world/arenaGen.js';
 import { toW, DRY, tAt } from '../world/grid.js';
 import { spawnEnemy } from '../entities/mobs.js';
