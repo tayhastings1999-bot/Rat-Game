@@ -8,7 +8,7 @@ import { playSting } from '../audio/stems.js';
 import { rand, angD, pick, TAU, $ } from '../core/util.js';
 import { G, P, W, run, st, meta } from '../core/state.js';
 import { scene, dropCreature } from '../render/renderer.js';
-import { fx, puff, boom, dnum } from '../fx/fx.js';
+import { fx, puff, boom, dnum, floorMarker } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { M, inG, toW, floorY, collideBody } from '../world/grid.js';
 import { BOSSES, FAMILIES, curD, isSewer } from '../data/world.js';
@@ -16,7 +16,7 @@ import { glob } from '../combat/arsenal.js';
 import { hurtP, scrapDrop, dropKey } from '../combat/combat.js';
 import { addXP } from '../game/progress.js';
 import { warn, puddle } from '../combat/hazards.js';
-import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, cone, aimShot, lobAt, pounceAt, chargeStart, swoop } from './mobs.js';
+import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, runWind, cone, aimShot, lobAt, lobVolley, pounceAt, chargeStart, swoop } from './mobs.js';
 import { banner } from '../ui/hud.js';
 import { brainOf, think, lead, weigh, canAfford, spend, trySidestep, flankPoint } from './brain.js';
 import { addChest } from '../world/build.js';
@@ -24,7 +24,7 @@ import { openGate, checkUnlocks } from '../game/flow.js';
 import { creatureMesh } from '../render/pools.js';
 import { BOSS_VARIANTS } from '../data/levels.js';
 import { TUNE } from '../tuning.js';
-import { isRunMode, onSliceBossDeath } from '../game/runMode.js';
+import { isRunMode, onSliceBossDeath, onSliceBossPhase } from '../game/runMode.js';
 
 /** "and Brood" variants call the zone's families in around them. */
 function callBrood(e) {
@@ -33,7 +33,7 @@ function callBrood(e) {
     const F = FAMILIES[fams[i % fams.length]] || FAMILIES.vermin, a = rand(0, TAU);
     spawnEnemy(F.types[Math.min(2, 1 + (i % 2))], e.x + Math.sin(a) * 4, e.z + Math.cos(a) * 4, { plain: true, force: true });
   }
-  fx('ring', e.x, floorY(e.x, e.z), e.z, 6, 0x60ff60, 0.6);
+  if (!isRunMode()) fx('ring', e.x, floorY(e.x, e.z), e.z, 6, 0x60ff60, 0.6);
 }
 
 const BASE_R = { ghoul: 0.62, tick: 0.4, brute: 0.9, crow: 0.5, drone: 0.95, ratking: 1.25 };
@@ -120,8 +120,9 @@ function phaseUp(e, n) {
   G.shake = 0.7;
   const gy = floorY(e.x, e.z);
   warn(e.x, e.z, 7, 1.1, e.dmg * 1.2, { y: gy, kb: 1, col: 0xff2a60 });
-  fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1);
-  const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: 'tick', ratking: 'mawling' }[e.kind];
+  if (!isRunMode()) fx('ring', e.x, gy, e.z, 9, 0xff2a60, 1.1); // run mode: the R38 warn() above is the only marker
+  else onSliceBossPhase(e, n);
+  const add = { tabby: 'cat', murder: 'crow', exterm: 'wasp', maw: 'mawling', brood: isRunMode() ? 'roach' : 'tick', ratking: 'mawling' }[e.kind];
   for (let i = 0; i < 3 + n; i++) spawnEnemy(add, e.x + rand(-4, 4), e.z + rand(-4, 4), { plain: i > 0 });
   if (e.variant === 'brood') callBrood(e);
   if (e.kind === 'ratking' && n === 3) {
@@ -136,6 +137,11 @@ function phaseUp(e, n) {
  * afford it from its aggression budget. Broke bosses recover (and are exposed).
  */
 function choose(e, list) {
+  if (e.forceAtk) { // QA hook: scripts/run-mode-test.mjs forces one named attack
+    const a = list.find(x => x.id === e.forceAtk);
+    e.forceAtk = null;
+    if (a) { e.last = a.id; e.tkNext = BOSS_TK[a.id] || 'melee'; a.go(); e.tkNext = null; return; }
+  }
   const opts = list.filter(a => a.ok !== false && a.id !== e.last && canAfford(e, a.cost ?? 4));
   if (!opts.length) return;
   let tot = 0;
@@ -245,16 +251,16 @@ const AI = {
     choose(e, [
       { id: 'pounce', w: 3, tag: 'gap', go: () => { e.cd = 2.6 - p * 0.3; pounce(p, true); } },
       { id: 'hair', w: 2.5, tag: 'zone', go: () => { e.cd = 2.2; wait(e, 0.45, e => { fan(e, p === 3 ? 11 : 7, 0.16, 12, dmg * 0.7, 0xa08060, 1.6); if (p >= 2) later(e, 0.35, () => fan(e, 6, 0.22, 10, dmg * 0.6, 0xa08060, 1.4)); }); } },
-      { id: 'swipe', w: d < 5 ? 4 : 0.3, tag: 'close', cost: 3, go: () => { e.cd = 1.4; wait(e, 0.3, e => { cone(e, 3.8, 1.2, dmg); later(e, 0.2, () => cone(e, 3.8, 1.2, dmg * 0.8)); if (p >= 2) later(e, 0.4, () => cone(e, 4.2, 1.4, dmg)); }); } },
+      { id: 'swipe', w: d < 5 ? 4 : 0.3, tag: 'close', cost: 3, go: () => { e.cd = 1.4; const sr = isRunMode() && p >= 2 ? 4.2 : 3.8; /* run mode: one radius for the whole combo, marker held until its last hit */ wait(e, 0.3, e => { cone(e, isRunMode() ? sr : 3.8, 1.2, dmg); later(e, 0.2, () => cone(e, isRunMode() ? sr : 3.8, 1.2, dmg * 0.8)); if (p >= 2) later(e, 0.4, () => cone(e, 4.2, 1.4, dmg)); }, 0, undefined, sr, p >= 2 ? 0.4 : 0.2); } },
       { id: 'feint', w: 1.8, tag: 'gap', cost: 3, ok: p >= 2, go: () => {
         // Rolled too early? It saw that coming.
         e.cd = 1.8; e.feintT = G.time;
         fx('warn', P.x, P.y, P.z, 3.4, 0xff7a1a, 0.45, 0, 0.45);
-        wait(e, 0.45, e => { if (brainOf(e).rolled > e.feintT) { dnum(e.x, e.y + e.h + 1, e.z, 'READ YOU', 'crit'); pounceAt(e, 0.12, 0.4, 3, dmg * 1.4, 3.4, null, predictAt(e, 0.5, 0)); } else cone(e, 4.4, 1.4, dmg * 1.2); });
+        wait(e, 0.45, e => { if (brainOf(e).rolled > e.feintT) { dnum(e.x, e.y + e.h + 1, e.z, 'READ YOU', 'crit'); pounceAt(e, 0.12, 0.4, 3, dmg * 1.4, 3.4, null, predictAt(e, 0.5, 0)); } else cone(e, 4.4, 1.4, dmg * 1.2); }, 0, undefined, 4.4);
       } },
-      { id: 'frenzy', w: 2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 2.4; chargeStart(e, 0.45, 20, 0.55, leadAim(20)); e.onChargeEnd = e => { wait(e, 0.12, e => cone(e, 3.8, 1.3, dmg)); }; } },
+      { id: 'frenzy', w: 2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 2.4; chargeStart(e, 0.45, 20, 0.55, leadAim(20)); e.onChargeEnd = e => { wait(e, 0.12, e => cone(e, 3.8, 1.3, dmg), 0, undefined, 3.8); }; } },
       { id: 'perch', w: 1.6, big: true, cost: 6, ok: p >= 2 && !!roofNear(e), go: () => { e.cd = 3.5; const r = roofNear(e); if (!r) return; pounceAt(e, 0.4, 0.7, 6, 0, 0.1, e => { e.perch = rand(1.1, 1.8); dnum(e.x, e.y + e.h + 1, e.z, 'STALKING', 'info'); }, r, true); } },
-      { id: 'roar', w: 1.6, tag: 'close', big: true, cost: 5, ok: p >= 3, go: () => { e.cd = 3; sfx('phase'); warn(e.x, e.z, 7.5, 0.8, dmg, { y: e.y, slow: 1, kb: 1, col: 0xff9a3a }); wait(e, 0.8, null); for (let i = 0; i < 2; i++) spawnEnemy('cat', e.x + rand(-3, 3), e.z + rand(-3, 3), { plain: true }); } },
+      { id: 'roar', w: 1.6, tag: 'close', big: true, cost: 5, ok: p >= 3, go: () => { e.cd = 3; sfx('phase'); warn(e.x, e.z, 7.5, 0.8, dmg, { y: e.y, slow: 1, kb: 1, col: 0xff9a3a, own: e }); wait(e, 0.8, null); for (let i = 0; i < 2; i++) spawnEnemy('cat', e.x + rand(-3, 3), e.z + rand(-3, 3), { plain: true }); } },
     ]);
   },
 
@@ -346,9 +352,9 @@ const AI = {
     if (e.cd > 0) return;
     const p = e.phase, dmg = e.dmg;
     choose(e, [
-      { id: 'spray', w: 3, tag: 'zone', go: () => { e.cd = 2; wait(e, 0.4, e => { const q = predictAt(e, 0.6, 0.3); for (let k = 0; k < 6; k++) later(e, k * 0.06, () => { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9) * rand(0.6, 1.1); lobAt(e, e.x + Math.sin(a) * r, P.y, e.z + Math.cos(a) * r, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2); }); }); } },
+      { id: 'spray', w: 3, tag: 'zone', go: () => { e.cd = 2; if (isRunMode()) { const q = predictAt(e, 0.6, 0.3), rr = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9), targets = []; for (let k = 0; k < 6; k++) { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = rr * rand(0.6, 1.1); targets.push({ x: e.x + Math.sin(a) * r, z: e.z + Math.cos(a) * r }); } lobVolley(e, 0.4, targets, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2, 0.06); return; } wait(e, 0.4, e => { const q = predictAt(e, 0.6, 0.3); for (let k = 0; k < 6; k++) later(e, k * 0.06, () => { const a = Math.atan2(q.x - e.x, q.z - e.z) + (k - 2.5) * 0.18, r = Math.min(Math.hypot(q.x - e.x, q.z - e.z), 9) * rand(0.6, 1.1); lobAt(e, e.x + Math.sin(a) * r, P.y, e.z + Math.cos(a) * r, 12, dmg * 0.5, 0x9be06a, 'poison', 1.2); }); }); } },
       { id: 'traps', w: 2.4, tag: 'punish', go: () => { e.cd = 2.3; for (let i = 0; i < 3 + p; i++) { const q = predictAt(e, 0.5 + i * 0.3, 0.6), x = q.x + rand(-1.5, 1.5), z = q.z + rand(-1.5, 1.5); warn(x, z, 1.5, 1.2, dmg * 1.3, { col: 0xffd040, all: true }); } } },
-      { id: 'missiles', w: 2.2, tag: 'zone', big: true, go: () => { e.cd = 2.8; wait(e, 0.35, e => { for (let i = 0; i < 4 + p; i++) later(e, i * 0.12, () => { const q = predictAt(e, 1.2, 0.5); lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 14, dmg, 0xff6a2a, 'fire', 1.8); }); }); } },
+      { id: 'missiles', w: 2.2, tag: 'zone', big: true, go: () => { e.cd = 2.8; if (isRunMode()) { const targets = []; for (let i = 0; i < 4 + p; i++) { const q = predictAt(e, 1.2, 0.5); targets.push({ x: q.x + rand(-2.5, 2.5), z: q.z + rand(-2.5, 2.5) }); } lobVolley(e, 0.35, targets, 14, dmg, 0xff6a2a, 'fire', 1.8, 0.12); return; } wait(e, 0.35, e => { for (let i = 0; i < 4 + p; i++) later(e, i * 0.12, () => { const q = predictAt(e, 1.2, 0.5); lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 14, dmg, 0xff6a2a, 'fire', 1.8); }); }); } },
       { id: 'snipe', w: 2.2, tag: 'gap', cost: 5, go: () => { e.cd = 2.4; e.snipe = 1.3 - 0.15 * p; } },
       { id: 'gun', w: 2.5, tag: 'zone', ok: p >= 2, go: () => { e.cd = 2.6; wait(e, 0.4, e => { for (let i = 0; i < 16; i++) later(e, i * 0.08, () => aimShot(e, 24, dmg * 0.35, 0xffe060, 0.9, rand(-0.12, 0.12), 0.6, lead(e, 24, 0.4))); }); } },
       { id: 'flame', w: 2, tag: 'close', ok: p >= 2, go: () => {
@@ -373,9 +379,9 @@ const AI = {
       if (Math.random() < 0.5) puff(e.x, floorY(e.x, e.z) + 0.2, e.z, 0x6a5a4a, 2, 3);
       if (e.burrow < 0.7 && !e.burrowLock) { e.burrowLock = true; e.burrowTo = predictAt(e, 0.9, 0.6); }
       if (e.burrow <= 0) {
-        const tx = e.x, tz = e.z, gy = floorY(tx, tz);
-        warn(tx, tz, 3.6, 0.6, e.dmg * 1.5, { y: gy, kb: 1 });
-        later(e, 0.6, () => { e.hidden = false; e.y = gy; ring(e, 16, 9, e.dmg * 0.5, 0xff4a2a); G.shake = 0.6; });
+        const tx = e.x, tz = e.z, gy = floorY(tx, tz), w = isRunMode() ? Math.max(0.6, TUNE.runMode.tel.boss) : 0.6; // run mode: boss wind-up floor 0.8 s (P46-5)
+        warn(tx, tz, 3.6, w, e.dmg * 1.5, { y: gy, kb: 1, tag: 'burrow', min: TUNE.runMode.tel.boss });
+        later(e, w + Math.min(0, e.burrow) * (isRunMode() ? 1 : 0), () => { e.hidden = false; e.y = gy; ring(e, 16, 9, e.dmg * 0.5, 0xff4a2a); G.shake = 0.6; }); // P46-13: carry the burrow overflow
       }
       return;
     }
@@ -386,7 +392,7 @@ const AI = {
       P.vx -= dx / l * 38 * dt; P.vz -= dz / l * 38 * dt;
       moveBody(e, dt, 0, 0);
       if (Math.random() < 0.5) puff(P.x, P.y + 0.3, P.z, 0x8a7a6a, 1, 3);
-      if (e.gulp <= 0) cone(e, 4, 1.4, e.dmg * 1.5);
+      if (e.gulp <= 0) { cone(e, 4, 1.4, e.dmg * 1.5); e.atkLock = null; } // run mode: the marker outline is exactly this radius (hitSlop 0)
       return;
     }
     groundChase(e, dt, e.spd * (brainOf(e).exposed > 0 ? 0.5 : 1), Math.sin(G.time * 1.1) * 0.9);
@@ -395,9 +401,29 @@ const AI = {
     const charge = n => { chargeStart(e, n < 3 ? 0.4 : 0.7, 19, 0.8, leadAim(19)); e.onChargeEnd = () => { if (n > 1) later(e, 0.2, () => charge(n - 1)); }; };
     choose(e, [
       { id: 'charge', w: 3, tag: 'gap', go: () => { e.cd = 3; charge(p >= 3 ? 3 : 1); } },
-      { id: 'spit', w: 2.5, tag: 'zone', go: () => { e.cd = 1.8; wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5, L = lead(e, 10); for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } }); } },
+      { id: 'spit', w: 2.5, tag: 'zone', go: () => {
+        e.cd = 1.8;
+        if (p >= 2 && isRunMode()) {
+          // P46-15 (run mode): the phase II spit lobs poison globs. Each landing is locked and R38-marked from the start of
+          // the wind-up through impact; the poison puddle then appears on that marked spot and arms TUNE.runMode.puddleArm later.
+          const L = lead(e, 10), D = Math.min(9, Math.max(3, Math.hypot(L.x - e.x, L.z - e.z))), a0 = Math.atan2(L.x - e.x, L.z - e.z), n = 5;
+          const targets = [];
+          for (let k = 0; k < n; k++) { const a = a0 + (k - (n - 1) / 2) * 0.32; targets.push({ x: e.x + Math.sin(a) * D, z: e.z + Math.cos(a) * D }); }
+          lobVolley(e, 0.35, targets, 10, dmg * 0.6, 0xff4a2a, 'poison');
+          return;
+        }
+        wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5, L = lead(e, 10); for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } });
+      } },
       { id: 'brood', w: 1.5, tag: 'summon', cost: 3, go: () => { e.cd = 2; for (let i = 0; i < 3 + run.tier; i++) spawnEnemy('mawling', e.x + rand(-2, 2), e.z + rand(-2, 2), { plain: true }); } },
-      { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => { e.cd = 2.8; sfx('phase'); fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7); wait(e, 0.35, e => { e.gulp = 1.2; }); } },
+      { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => {
+        e.cd = 2.8; sfx('phase');
+        // Run mode: the marker covers the whole wind-up plus the 1.2 s gulp, so it is still up when the cone lands (P46-4).
+        const lock = isRunMode() ? { x: e.x, z: e.z, y: e.y, ang: e.ang } : null;
+        if (lock) floorMarker(e.x, floorY(e.x, e.z), e.z, 4 + TUNE.runMode.hitSlop, runWind(e, 0.35) + 1.2, { own: e });
+        else fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7);
+        wait(e, 0.35, e => { e.gulp = 1.2; e.atkLock = lock; }, 0, 'area');
+        e.atkLock = lock; // P46-12/14: wait() clears the lock; the gulp cone lands on the marker, wherever the shove or drag moved the body
+      } },
       { id: 'burrow', w: 2.2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 4; e.burrow = 1.6; e.burrowLock = false; e.burrowTo = null; puff(e.x, e.y + 0.3, e.z, 0x6a5a4a, 20, 4); sfx('boom'); } },
       { id: 'spiral', w: 2, big: true, cost: 6, ok: p >= 3, go: () => { e.cd = 3.5; wait(e, 0.4, e => spiral(e, 3, 24, 0.1, 9, dmg * 0.45, 0xff6a3a)); } },
     ]);
@@ -415,11 +441,12 @@ const AI = {
     if (e.cd > 0) return;
     const p = e.phase, dmg = e.dmg;
     choose(e, [
-      { id: 'brood', w: 2, tag: 'summon', cost: 3, go: () => { e.cd = 2.4; for (let i = 0; i < 3 + run.tier + p; i++) spawnEnemy('tick', e.x + rand(-2.5, 2.5), e.z + rand(-2.5, 2.5), { plain: true }); } },
+      { id: 'brood', w: 2, tag: 'summon', cost: 3, go: () => { e.cd = 2.4; const kid = isRunMode() ? 'roach' : 'tick'; for (let i = 0; i < 3 + run.tier + p; i++) spawnEnemy(kid, e.x + rand(-2.5, 2.5), e.z + rand(-2.5, 2.5), { plain: true }); } },
       { id: 'web', w: 2.5, tag: 'zone', go: () => { e.cd = 2.6; wait(e, 0.4, e => { ring(e, 18, 6.5, dmg * 0.5, 0xe8e0d0, G.time, 1, true); if (p >= 2) later(e, 0.4, () => ring(e, 18, 6.5, dmg * 0.5, 0xe8e0d0, G.time + 0.17, 1, true)); }); } },
       { id: 'webline', w: 2, tag: 'punish', go: () => { e.cd = 2.2; decree(e, 3 + p, 0.18, 2, dmg * 0.4, 0xe8e0d0, { slow: 1 }); } },
       { id: 'eggs', w: 2.2, tag: 'zone', ok: p >= 2, go: () => {
         e.cd = 2.8;
+        if (isRunMode()) { const targets = []; for (let i = 0; i < 3; i++) { const q = predictAt(e, 1, 0.5); targets.push({ x: q.x + rand(-2.5, 2.5), z: q.z + rand(-2.5, 2.5) }); } lobVolley(e, 0.35, targets, 11, dmg * 0.6, 0xf0e8c0, null, 2, 0, (x, z) => { for (let k = 0; k < 2; k++) spawnEnemy('roach', x + rand(-0.5, 0.5), z + rand(-0.5, 0.5), { plain: true }); }); return; }
         wait(e, 0.35, e => { for (let i = 0; i < 3; i++) { const q = predictAt(e, 1, 0.5); const g = lobAt(e, q.x + rand(-2.5, 2.5), P.y, q.z + rand(-2.5, 2.5), 11, dmg * 0.6, 0xf0e8c0, null, 2); g.onLand = (x, z) => { for (let k = 0; k < 2; k++) spawnEnemy('tick', x + rand(-0.5, 0.5), z + rand(-0.5, 0.5), { plain: true }); }; } });
       } },
       { id: 'leap', w: 2, tag: 'gap', ok: p >= 2, go: () => { e.cd = 2.5; pounceAt(e, 0.6, 0.8, 7, dmg * 1.5, 4.4, null, predictAt(e, 1.4)); } },
@@ -446,7 +473,7 @@ const AI = {
     const p = e.phase, dmg = e.dmg;
     choose(e, [
       { id: 'roll', w: 3, tag: 'gap', go: () => { e.cd = 2.8; chargeStart(e, 0.5, 18, 1, leadAim(18), p); } },
-      { id: 'whip', w: d < 7 ? 3 : 0.8, tag: 'close', cost: 3, go: () => { e.cd = 2; warn(e.x, e.z, 5.2, 0.7, dmg * 1.1, { y: e.y, kb: 1, col: 0xd8a830 }); wait(e, 0.7, null); } },
+      { id: 'whip', w: d < 7 ? 3 : 0.8, tag: 'close', cost: 3, go: () => { e.cd = 2; warn(e.x, e.z, 5.2, runWind(e, 0.7), dmg * 1.1, { y: e.y, kb: 1, col: 0xd8a830, own: e }); wait(e, 0.7, null); } },
       { id: 'decree', w: 2, tag: 'punish', ok: p >= 2, go: () => { e.cd = 2.4; decree(e, 3 + p, 0.35, 2.6, dmg * 0.9, 0xd8a830); } },
       { id: 'swarm', w: 1.6, tag: 'summon', cost: 3, go: () => { e.cd = 2.2; for (let i = 0; i < 5 + p * 2; i++) spawnEnemy(i % 3 ? 'mawling' : 'roach', e.x + rand(-3, 3), e.z + rand(-3, 3), { plain: true }); } },
       { id: 'rats', w: 2.4, tag: 'zone', ok: p >= 2, go: () => { e.cd = 2; wait(e, 0.35, e => fan(e, 9, 0.15, 17, dmg * 0.55, 0x8a7a6a, 1.2)); } },
@@ -461,7 +488,7 @@ export function bossAI(e, dt, dx, dz, d) {
   think(e, dt);
   const b = brainOf(e);
   if (e.seq.length) {
-    for (const s of e.seq) { s.t -= dt; if (s.t <= 0 && !s.done) { s.done = true; if (!e.dead) s.fn(); } }
+    for (const s of e.seq) { s.t -= dt; if (s.t <= 0 && !s.done) { s.done = true; if (!e.dead) { const over = -s.t, before = new Set(e.seq); s.fn(); if (isRunMode() && over > 1e-9) for (const n of e.seq) if (!before.has(n)) { n.t -= over; if (n.t <= 0 && !n.done) { n.done = true; n.fn(); } } } } }
     e.seq = e.seq.filter(s => !s.done);
   }
   if (e.phase === 1 && e.hp < e.maxHp * 0.66) phaseUp(e, 2);
@@ -479,12 +506,26 @@ export function bossAI(e, dt, dx, dz, d) {
     e.roll = Math.sin(G.time * 18) * 0.25;
     return true;
   }
-  if (!e.hidden && mobState(e, dt, dx, dz)) return true;
+  if (!e.hidden && mobState(e, dt, dx, dz)) {
+    // P46-13: wind-up overflow carries into a gulp that starts on this frame.
+    if (isRunMode() && e.carryT > 0 && e.gulp > 0) { e.gulp -= e.carryT; if (e.gulp <= 0) { e.gulp = 0; cone(e, 4, 1.4, e.dmg * 1.5); e.atkLock = null; } }
+    e.carryT = 0;
+    return true;
+  }
   trySidestep(e);
   e.cd -= dt * (1 + 0.25 * (e.phase - 1)) * Math.sqrt(run.atkM || 1) * (e.variant === 'frenzied' ? TUNE.bossVariants.frenziedRate : 1);
   AI[e.kind](e, dt, dx, dz, d);
   // Contact damage: bosses hurt to touch.
-  if (!e.hidden && d < e.r + 0.6 && Math.abs(P.y - e.y) < e.h) hurtP(e.dmg * 0.6, e);
+  if (!e.hidden && d < e.r + 0.6 && Math.abs(P.y - e.y) < e.h) {
+    if (isRunMode()) {
+      // Run mode: touching a boss shoves you back and does no damage; every hit it deals is telegraphed.
+      if ((e.bumpT = (e.bumpT || 0) - dt) <= 0) {
+        e.bumpT = TUNE.runMode.bossBump.cd;
+        const l = d || 1;
+        P.vx += dx / l * TUNE.runMode.bossBump.push; P.vz += dz / l * TUNE.runMode.bossBump.push;
+      }
+    } else hurtP(e.dmg * 0.6, e);
+  }
   return true;
 }
 /** For the HUD: what state the boss is in. */

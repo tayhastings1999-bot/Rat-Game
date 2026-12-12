@@ -292,6 +292,12 @@ function threatDir() {
     const dx = p.x - P.x, dz = p.z - P.z, d = Math.hypot(dx, dz);
     if (d < 3 && (p.vx * -dx + p.vz * -dz) > 0 && Math.random() < pr.dodge * 0.3) danger = danger || { x: p.x, z: p.z };
   }
+  // Telegraphed floor hazards (run-mode rot boils, any warn()): roll straight out of the marker.
+  for (const h of W.hazQ) {
+    if (!h.dmg || h.t > 0.7 || Math.hypot(P.x - h.x, P.z - h.z) > h.R + 0.4) continue;
+    if (h.botSeen == null) h.botSeen = Math.random() < pr.dodge;
+    if (h.botSeen) danger = danger || { x: h.x, z: h.z, out: true };
+  }
   return { crowd: n, cx: hx, cz: hz, danger };
 }
 
@@ -302,7 +308,8 @@ function think(dt) {
   // Dodge: roll at right angles to the threat.
   if (th.danger && P.roll <= 0 && P.rollCd <= 0 && B.goal !== 'die') {
     const ax = P.x - th.danger.x, az = P.z - th.danger.z, l = Math.hypot(ax, az) || 1, s = Math.random() < 0.5 ? 1 : -1;
-    setDir(-az / l * s * 0.7 + ax / l * 0.7, ax / l * s * 0.7 + az / l * 0.7);
+    if (th.danger.out) setDir(l > 0.05 ? ax / l : s, l > 0.05 ? az / l : 0);
+    else setDir(-az / l * s * 0.7 + ax / l * 0.7, ax / l * s * 0.7 + az / l * 0.7);
     T.rollsTried++;
     startRoll();
     B.seenWind.clear();

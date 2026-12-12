@@ -99,6 +99,13 @@ export function playSting(kind) {
   stems.lastSting = kind;
   return true;
 }
+/** Fade the v3 stems out (run mode's v4 score took over); updateStems brings them back on the next bar. */
+export function muteStems() {
+  if (stems.state !== 'ready' || stems.muted) return;
+  const now = AC.currentTime, m = stems.mix.gain;
+  m.cancelScheduledValues(now); m.setValueAtTime(m.value, now); m.linearRampToValueAtTime(0, now + FADE);
+  stems.muted = true;
+}
 /** Called every music tick: if the stems are loaded but musicMode isn't 'v3', fade them out so they don't play under the procedural score. */
 export function stemMode() {
   if (stems.state !== 'ready' || stemsOn() || stems.muted) return;

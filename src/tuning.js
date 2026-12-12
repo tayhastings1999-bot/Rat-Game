@@ -419,7 +419,7 @@ export const TUNE = {
   },
   runMode: {
     // Bite, Mutate, Escape slice (?mode=run). All feel-pass and gnaw numbers live here.
-    rooms: 4, // short arena rooms before the boss
+    rooms: 6, // Act 1 arena rooms before the boss (runRooms.js)
     pickDelay: 0.45, // mutation pick appears within 1 s of a room clear
     buffer: 0.12, // input buffer (100–150 ms)
     gnaw: {
@@ -462,9 +462,15 @@ export const TUNE = {
       light: 0.4,
       heavy: 0.5,
       boss: 0.8,
+      landHold: 0.2, // every run-mode marker (marker/warn code in fx.js) stays this long past its damage frame, so it is on screen when the hit lands. Must cover a far enemy's LOD step (3 frames x 0.05 s sim cap = 0.15 s)
     },
+    hitSlop: 0, // run-mode cone / bite / pounce-land reach beyond the drawn marker radius (R38: the outline IS the damage radius)
+    swoop: { r: 1.5 }, // crow swoop: marker radius = damage radius, drawn where the pass lands (path is locked at wind-up start)
+    bossBump: { push: 9, cd: 0.25 }, // boss contact in run mode: shove only, no damage
+    puddleArm: 0.4, // P46-15: seconds after a run-mode enemy puddle appears before its first damage tick
+    healGlow: { t: 0.6, rgb: [1.06, 0.52, 2.2] }, // Rot Priest heal: glow on the healed mob, PAL.purple #7A3CFF family (enemy magic; cyan is Frost) (never #FF7A1A, never PAL.bone)
     mut: {
-      acidT: 2,
+      acidT: 1.6,
       acidR: 1.15,
       acidDps: 5,
       burstR: 2.4,
@@ -472,7 +478,99 @@ export const TUNE = {
       bleedT: 2.4,
       bleedDps: 4,
       freezeT: 1.5,
+      burstChain: 3, // Bloat Burst: how many links a burst chain may run
+      rotCloudR: 2.6, // Rotten Feast cloud radius, damage and poison
+      rotCloudDmg: 10,
+      rotPoisonT: 3,
+      rotPoisonDps: 4,
+      blinkStep: 0.7, // Corrosive Blink: acid every 0.7 u of dodge travel
+      blinkR: 0.9,
+      blinkT: 2.5,
+      fangsDur: 3, // Frenzied Fangs: +3 s Frenzy, +0.5 s per Frenzy kill (capped at the full duration)
+      fangsKill: 0.5,
+      hemoEvery: 4, // Hemorrhage: every 4th primary hit
+      hemoBleedT: 4,
+      hemoBleedDps: 9,
+      hemoHeal: 3,
+      skidDist: 1.4, // Ice Skid: dodge distance ×1.4, enemies passed freeze briefly
+      skidFreezeT: 0.6,
+      feastFreezeR: 6, // Frozen Feast: freeze radius / time when a gnaw starts
+      feastFreezeT: 1,
+      shatterR: 2.6, // Shatter: frozen kills burst for area damage
+      shatterDmg: 14,
     },
+    // Evolutions (data/mutations.js EVOLUTIONS): offer = chance a pick screen shows one when you own its base
+    // (an Elite Lair pick always does). The rest are multipliers on the base mutation's numbers.
+    evo: {
+      offer: 0.65,
+      acidR: 1.6, acidT: 1.5, feastR: 1.5, feastDmg: 2, wakeR: 2.4, wakeDmg: 16, blinkR: 1.5,
+      burstOutside: 0.5, burstChain: 6, burstR: 1.4, gluttonHp: 2, gluttonCap: 20,
+      rushDps: 2, rushR: 0.9, rushHeal: 2, fangsKill: 1, fangsDmg: 0.25, hemoEvery: 3, hemoHeal: 2,
+      snapT: 2, snapSpreadR: 2.6, snapSpreadT: 1, skidDist: 1.6, feastFreezeR: 1.5, feastFreezeT: 2,
+      shatterDmg: 2, shatterR: 1.4, shatterFreeze: 0.8,
+    },
+    // Strain synergies (data/mutations.js SYNERGY) at 2 and 3 picks of one strain.
+    syn: {
+      virulent: 1.5, // Rot 2: acid / poison radius ×
+      scentHeal: 2, // Blood 2: HP per kill
+      bathFrenzy: 3, // Blood 3: Frenzy meter per hit
+      chillMul: 1.5, // Frost 2: freeze duration ×
+      permaEvery: 5, // Frost 3: every 5th primary hit freezes for permaT, frozen take ×permaVuln
+      permaT: 1,
+      permaVuln: 1.25,
+    },
+    enemyHp: 1.5, // run-mode enemy HP / damage × (balance knobs, docs/BALANCE_M2.md)
+    enemyDmg: 0.65,
+    clearHeal: 0.25, // share of max HP healed on every room clear
+    // Enemy hit reactions (runMode.js hitReact): squash spring kick; heavy hit = share of max HP or TUNE.feel.hitStopDmg.
+    react: { squash: 6, heavyFrac: 0.3, flashHeavy: 0.2, stagger: 0.35, heavyKb: 5, deathPuff: 6, deathBlood: 6 },
+    // Per-class kit in run mode only (stats.js derive): hp / dmg / taken multipliers, + melee leech.
+    // Tuned with scripts/run-autoplay.mjs so every class clears ~30–55% (docs/BALANCE_M2.md).
+    kit: {
+      tank: { hp: 0.9, taken: 1.08 },
+      slinger: { hp: 1.2, dmg: 1.1 },
+      warlock: { hp: 1.08 },
+      sneak: { hp: 1.6, dmg: 1.3, taken: 0.85, leech: 0.35 },
+    },
+    // Room hazards (runHazards.js): water is a layer over plain floor. slow = move ×, current = push u/s,
+    // foePush = share of the push enemies feel. Rot boils (Cistern, Overflow) use the R38 marker via warn().
+    haz: {
+      sluice: { slow: 0.78, current: 3.2, foePush: 0.8, col: 0x7fb0a0, glow: 0x0a2018, flow: [1, 0] },
+      cistern: { slow: 0.62, current: 0, foePush: 0, boilEvery: 3.4, col: 0x8aa060, glow: 0x142008, flow: [0.2, 0.15] },
+      overflow: { slow: 0.75, current: 3.8, foePush: 0.8, boilEvery: 5, col: 0x7fb0a0, glow: 0x0a2018, flow: [0, -1] },
+      boilR: 2.4, boilWind: 0.9, boilDmg: 9, boilFirst: 2.5,
+    },
+    straggle: 15, // seconds without a hit before a last-wave straggler is put back near the rat
+    waveCarry: 1, // the next wave spawns when this many enemies (or fewer) are left…
+    waveGap: 0.6, // …and at least this long after the last wave landed
+    ramp: { hp: 0.14, dmg: 0.07 }, // per room: enemy HP ×(1 + hp·room), damage ×(1 + dmg·room)
+    elite: { hp: 2.2, dmg: 1.1, sc: 1.3, shield: 0.6, swiftSpd: 1.45, splitHp: 0.35, splitSc: 0.72 },
+    rarity: { common: 60, rare: 30, epic: 10 }, // pick weights
+    rarityElite: { common: 0, rare: 55, epic: 45 }, // after an Elite Lair: rare or better only (drawChoices drops commons from the bag)
+    rerolls: 1, // per pick screen
+    doors: {
+      weights: { mutation: 4, heal: 1.4, frenzy: 1.4, cheese: 1.2, elite: 1.8 },
+      heal: 0.5, healMax: 10, // Fresh Meat: heal 50% of max HP, +10 max HP
+      cheese: 25, // Cheese Hoard: ×(1 + 0.25·room)
+      eliteCheese: 20, // Elite Lair bonus on top of the rare pick
+      frenzyDur: 1.5, frenzyDmg: 0.1, // Frenzy Gland, per level
+    },
+    combo: {
+      window: 3, // seconds a kill keeps the chain alive
+      hitKeep: 1.2, // a landed hit tops the window up to at least this
+      step: 5, per: 0.05, cap: 0.5, // +5% damage per 5 chain, up to +50%
+      tiers: [10, 25, 50], // Savage, Rabid, Plague
+    },
+    cheese: { kill: 1, room: 8, elite: 10, boss: 60, comboPer: 0.5 }, // comboPer: × best combo, paid at run end
+    juice: { eliteStop: 0.16, eliteShake: 0.9, bossPhaseStop: 0.3, phaseShake: 1.0 }, // render-only freezes; shake × settings.shake
+    boss: { hpMul: 1.0 }, // run-mode boss HP × (campaign boss HP)
+    meta: {
+      perks: { hungry: 120, thickHide: 180, twinDodge: 300, mutantBlood: 400 }, // cheese costs
+      thickHp: 25,
+      hungry: 50,
+    },
+    // Music v4 adaptive layers (audio/runMusic.js). Off until Taylor's yes on v4; ?music=v4 turns it on.
+    music: { v4: false, vol: 0.9, highGain: 1, frenzyGain: 0.9, fadeIn: 0.12, fadeOut: 0.6, stingGain: 0.9 },
     corpse: '#EADBC0', // edible corpse pulse outline
     blockedClips: [], // clip names the loader skips even when the atlas is present (CLIP_FALLBACK plays)
     perfectSlowMo: 0.3, // cap on perfect-dodge sim slow-mo; at most once per dodge cooldown

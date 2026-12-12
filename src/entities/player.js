@@ -61,7 +61,7 @@ export function stepPlayer(dt) {
   // Walking into a crevice squeezes you in automatically (no extra button needed).
   if (L && P.onGround && !P.carry) { const ax = P.x + wx * 0.7, az = P.z + wz * 0.7, ta = tileAt(ax, az); if ((ta === 5 && P.y < topAt(toG(ax), toG(az)) - 0.1) || (ta === 11 && P.y < DUCT_TOP)) P.squeeze = true; }
   const fr = isRunMode() ? frenzyMul() : { dmg: 1, spd: 1 };
-  const spd = mag * st.speed * fr.spd * (1 + 0.03 * (run.blood || 0)) * (buffOn('puffcap') ? 1.35 : 1) * (wet ? 0.62 : 1) * (P.squeeze ? 0.55 * st.squeezeMul : 1) * (P.carry ? 1 - P.carry.mass : 1) * (P.gmul > 1.2 ? 0.85 : 1) * (P.slowT > 0 ? 0.6 : 1) * (carryingWheel() ? 0.78 : 1) * (puOn('quick') ? TUNE.powerups.quickSpd : 1);
+  const spd = mag * st.speed * fr.spd * (1 + 0.03 * (run.blood || 0)) * (buffOn('puffcap') ? 1.35 : 1) * (wet ? 0.62 : 1) * (P.squeeze ? 0.55 * st.squeezeMul : 1) * (P.carry ? 1 - P.carry.mass : 1) * (P.gmul > 1.2 ? 0.85 : 1) * (P.slowT > 0 ? 0.6 : 1) * (isRunMode() ? P.wadeMul || 1 : 1) * (carryingWheel() ? 0.78 : 1) * (puOn('quick') ? TUNE.powerups.quickSpd : 1);
   if (!isRunMode()) P.rollCd -= dt;
   if (P.roll > 0) {
     const left = P.roll;

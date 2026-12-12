@@ -25,6 +25,12 @@ const browser = await chromium.launch({ executablePath: exe, args: ['--use-gl=an
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
 page.on('pageerror', e => errors.push({ msg: e.message, stack: (e.stack || '').split('\n').slice(0, 3).join(' | ') }));
+// The Vite dev server can full-reload the page (dependency re-optimise) mid-run; count main-frame
+// navigations after the first load so a reload shows up in the log instead of as a missing __scurry.
+const navs = [];
+let crashes = 0;
+page.on('crash', () => { crashes++; console.log('PAGE CRASHED (renderer)'); });
+page.on('framenavigated', f => { if (f === page.mainFrame()) navs.push(f.url()); });
 page.on('console', m => { if (m.type() === 'error') errors.push({ msg: 'console: ' + m.text() }); });
 const S = (fn, a) => page.evaluate(fn, a);
 const sleep = ms => page.waitForTimeout(ms);
@@ -42,6 +48,7 @@ const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg}: ${a} vs
 await page.goto('http://localhost:5189/?debug');
 await page.waitForFunction(() => window.__scurry && window.__scurry.qa && document.querySelector('#overlay h1'), null, { timeout: 60000 });
 const fresh = async (cls = 'tank') => {
+  await page.waitForFunction(() => !!window.__scurry, null, { timeout: 30000 });
   await S(c => { const s = __scurry; s.qa.stop(); s.G.testNoRoles = true; s.startRun(c); s.god(false); Object.assign(s.run, { evT: 1e9, spawnT: 1e9, surgeT: 1e9, scabSeen: true, lurkT: 1e9 }); s.W.enemies.forEach(e => { if (e.type !== 'nest') e.dead = true; }); }, cls);
   // Wait for play, and for a few frames of game time: the first frames of a fresh district
   // can stall on shader compiles, and spawn tiles and pickups only exist after an update.
@@ -486,16 +493,30 @@ await check(`input fuzz (${FUZZ_SECS}s of random keys and mouse)`, async () => {
   await S(() => { __scurry.god(true); Object.assign(__scurry.run, { spawnT: 0.5, surgeT: 20 }); });
   const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyC', 'KeyQ', 'KeyG', 'KeyX', 'KeyE', 'KeyR', 'KeyF', 'KeyV', 'KeyM', 'Escape', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Enter', 'KeyP'];
   const end = Date.now() + FUZZ_SECS * 1000;
-  let n = 0, bad = null;
-  const held = new Set();
+  let n = 0, bad = null, lost = 0;
+  const held = new Set(), recent = [], lostAt = [];
+  // Headless Chrome sometimes drops the page to about:blank under random input (seen in about
+  // half of 45 s runs; no pageerror, no crash event). Reload and carry on, but name it in the result.
+  const recover = async () => {
+    lost++; lostAt.push(recent.slice(-6).join(' '));
+    for (const k of held) await page.keyboard.up(k).catch(() => {});
+    held.clear();
+    if (lost > 2) { bad = 'page navigated away ' + lost + ' times: ' + lostAt.join(' | '); return; }
+    await page.goto('http://localhost:5189/?debug');
+    await fresh();
+    await S(() => { __scurry.god(true); Object.assign(__scurry.run, { spawnT: 0.5, surgeT: 20 }); });
+  };
   while (Date.now() < end && !bad) {
     const r = Math.random(), k = KEYS[(Math.random() * KEYS.length) | 0];
+    recent.push(r < 0.7 ? k : r < 0.85 ? 'move' : r < 0.95 ? 'click' : 'wheel'); if (recent.length > 20) recent.shift();
     if (r < 0.45) { if (held.has(k)) { await page.keyboard.up(k); held.delete(k); } else { await page.keyboard.down(k); held.add(k); } }
     else if (r < 0.7) await page.keyboard.press(k);
     else if (r < 0.85) await page.mouse.move(Math.random() * 1280, Math.random() * 720);
     else if (r < 0.95) await page.mouse.click(Math.random() * 1280, Math.random() * 720).catch(() => {});
     else await page.mouse.wheel(0, (Math.random() - 0.5) * 600);
     if (++n % 25 === 0) {
+      if (!(await S(() => !!window.__scurry).catch(() => false))) { await recover(); continue; }
+      if (process.env.FUZZ_TRACE && n % 250 === 0) console.log('fuzz', n, await S(() => ({ heap: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), st: __scurry.G.state, en: __scurry.W.enemies.length, pud: __scurry.W.puddles.length, geo: __scurry.renderer.info.memory.geometries, tex: __scurry.renderer.info.memory.textures })));
       const s = await S(() => { const s = __scurry, P = s.P, M = s.M; return { st: s.G.state, fin: Number.isFinite(P.x + P.y + P.z), oob: Math.abs(P.x) > M.half + 4 || Math.abs(P.z) > M.half + 4, nanMob: s.W.enemies.some(e => !Number.isFinite(e.x + e.y + e.z)) }; });
       if (!s.fin) bad = 'rat position became NaN'; else if (s.oob) bad = 'rat left the map'; else if (s.nanMob) bad = 'a mob position became NaN'; else if (!STATES.has(s.st)) bad = 'unknown state ' + s.st;
       if (s.st === 'dead' || s.st === 'menu' || s.st === 'nest') await fresh();
@@ -503,7 +524,7 @@ await check(`input fuzz (${FUZZ_SECS}s of random keys and mouse)`, async () => {
   }
   for (const k of held) await page.keyboard.up(k);
   assert(!bad, bad);
-  return `${n} inputs`;
+  return `${n} inputs${lost ? ` · page dropped ${lost}x after: ${lostAt.join(' | ')}` : ''}`;
 });
 await check('physics fuzz (teleports, wild velocities, mobs in walls)', async () => {
   await fresh();
@@ -548,5 +569,6 @@ writeFileSync(OUT + 'results.json', JSON.stringify({ results, errors }, null, 1)
 await browser.close();
 await server.close();
 const failed = results.filter(r => !r.ok);
+console.log(`main-frame navigations: ${navs.join(" -> ")} ${navs.length}${navs.length > 1 ? " (reloads: " + (navs.length - 1) + ")" : ""}${crashes ? " crashes: " + crashes : ""}`);
 console.log(failed.length ? `system checks FAILED (${failed.length}/${results.length})` : `system checks passed (${results.length})`);
 process.exit(failed.length ? 1 : 0);

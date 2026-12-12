@@ -16,6 +16,7 @@ export const need = L => { const X = TUNE.xp; return Math.round(X.base + X.lin *
 /** XP for a kill. */
 export function addXP(v) {
   if (!(v > 0) || run.level >= TUNE.xp.maxLevel) return;
+  if (run.mode === 'run') return; // run mode levels up through mutations, not campaign XP (P46-7)
   run.xp += v * (st.xp || 1);
   while (run.xp >= run.need && run.level < TUNE.xp.maxLevel) {
     run.xp -= run.need;

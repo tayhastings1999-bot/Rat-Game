@@ -12,7 +12,7 @@ import { die, pause, resume, HOWTO, pickSlot, renderMenu } from './ui/screens.js
 import { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys } from './game/shop.js';
 import { coop, fakePads, asPlayer } from './game/coop.js';
 import { colony, colonyAim, colonyBait, colonySpend, colonyPlace, ratCount } from './game/colony.js';
-import { save, loadSlot, readSlot, settings, saveMeta } from './core/state.js';
+import { G, save, loadSlot, readSlot, settings, saveMeta } from './core/state.js';
 import { stems, mixFor, stemsOn, updateStems, nextBar, BAR } from './audio/stems.js';
 import { callName, callout, foodShot, CALLOUTS } from './game/announcer.js';
 import { placeRune, takeRune, bossGear, placeFragment, takeFragment, fragmentSpot } from './game/runes.js';
@@ -23,7 +23,7 @@ import { PRIM, SPECIALS } from './combat/arsenal.js';
 import { SIGS } from './game/signature.js';
 import { setupObjective, objDone, openCage } from './game/objectives.js';
 import { M, T, tAt, topAt, toW, DRY, N4, freeSpot } from './world/grid.js';
-import { audioReady, music, musicLevel } from './audio/audio.js';
+import { audioReady, music, musicLevel, audioInit, sfx, sfxStats } from './audio/audio.js';
 import { renderer, scene, cutPlane, world } from './render/renderer.js';
 import { update } from './game/update.js';
 import { sync, animate } from './game/sync.js';
@@ -65,7 +65,7 @@ import { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS } from './data/levels.js';
 import { sliceApi } from './game/runMode.js';
 import { activeMarkers, floorMarker, floorPathMarker } from './fx/fx.js';
 import { applyHitStop, simDt } from './game/hitstop.js';
-import { warn } from './combat/hazards.js';
+import { warn, puddle } from './combat/hazards.js';
 import * as THREE from 'three';
 import { GEO } from './render/models.js';
 import { ringIM } from './render/pools.js';
@@ -105,7 +105,7 @@ export function debugApi(state) {
   return {
     ...state, ...sliceApi(), M, demoAI, qa: { ...qa, staticChecks }, hud, renderSlots, dropFood,
     CLASSES, liveClass, runes: { placeRune, takeRune, bossGear, placeFragment, takeFragment, fragmentSpot, FRAGMENTS, fragCount, greatRune }, announcer: { callName, callout, foodShot, CALLOUTS }, checkpoint, realmLevels, saveMeta, music3: { stems, mixFor, stemsOn, updateStems, nextBar, BAR, settings }, PRIM, SPECIALS, SIGS, startRun, menu, enterSewer, exitRoad, exitLadder, exitSecret, spawnBoss, spawnEnemy, pickType, TUNE, tuneEntries, setTune,
-    hit, die, pause, resume, pickSlot, renderMenu, activeMarkers, floorMarker, floorPathMarker, applyHitStop, simDt, warn, chargeStart, pounceAt, startLob, lobHitR, lobFlight, save, loadSlot, readSlot, shop: { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys }, coop, fakePads, asPlayer, dropKey, freeSpot, pressE, unlockGate, pipeNear, dropPowerup, grantPowerup, puOn, puList, POWERUPS, pingFinds, tallyCalc, tallyContinue, growStats, fadeU, FAMILIES, setupWorld, curD, dName, levelSeed, LEVELS: { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS }, HOWTO, spawnReaper, throwVial, dropVial, popVialsAt, tickThieves, robberAI, turboBlast, turboGain, turboAuraOpacity, breakFoodAt, drainRate, tickNest, tierHp, addXP, gainXP: addXP, chewTarget, useTarget, grabTarget, audioReady, music, musicLevel, renderer, scene, world, update, sync, animate, story: storyApi, streakHit, streakMul, dropCarry, kill, rummage, addPred, scentInfo, trapCount, springTrap, ductInfo, statusRingColors, glowTintHexes, PAL,
+    hit, die, pause, resume, pickSlot, renderMenu, activeMarkers, floorMarker, floorPathMarker, applyHitStop, simDt, warn, chargeStart, pounceAt, startLob, lobHitR, lobFlight, save, loadSlot, readSlot, shop: { buy, rank, price, sellPrice, useFlask, cycleFlask, selFlask, refundOldKeys }, coop, fakePads, asPlayer, dropKey, freeSpot, pressE, unlockGate, pipeNear, dropPowerup, grantPowerup, puOn, puList, POWERUPS, pingFinds, tallyCalc, tallyContinue, growStats, fadeU, FAMILIES, setupWorld, curD, dName, levelSeed, LEVELS: { CITY_LEVELS, SEWER_LEVELS, SECRET_LEVELS }, HOWTO, spawnReaper, throwVial, dropVial, popVialsAt, tickThieves, robberAI, turboBlast, turboGain, turboAuraOpacity, breakFoodAt, drainRate, tickNest, tierHp, addXP, gainXP: addXP, chewTarget, useTarget, grabTarget, audioReady, audioInit, sfx, sfxStats, music, musicLevel, renderer, scene, world, update, sync, animate, story: storyApi, streakHit, streakMul, dropCarry, kill, rummage, addPred, scentInfo, trapCount, springTrap, ductInfo, statusRingColors, glowTintHexes, PAL, atkLog: () => G.atkLog || [], puddle, atkFlags: () => G.atkFlags || [], atkTotal: () => G.atkTotal || 0, clearAtkLog: () => { G.atkLog = []; },
     /** A marked drainpipe (the only climbable wall): stand point, outward normal, top. */
     climbSpot(minTop = 0) {
       const c = state.W.climbs.find(c => c.top >= minTop && c.gx > 3 && c.gz > 3 && c.gx < M.W - 4 && c.gz < M.H - 4);

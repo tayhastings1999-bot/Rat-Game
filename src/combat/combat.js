@@ -1,5 +1,6 @@
 // Damage in both directions, deaths, drops, and zone difficulty scaling.
 import { colony, colonyShield, colonyKill } from '../game/colony.js';
+import { logHit } from '../qa/atkLog.js';
 import * as THREE from 'three';
 import { rand } from '../core/util.js';
 import { G, P, W, run, st, meta, settings } from '../core/state.js';
@@ -29,7 +30,7 @@ import { scabDown } from '../game/personality.js';
 import { die } from '../ui/screens.js';
 import { tryParry } from '../game/signature.js';
 import { turboGain } from '../game/turbo.js';
-import { isRunMode, cancelGnaw, frenzyMul } from '../game/runMode.js';
+import { isRunMode, cancelGnaw, frenzyMul, sliceDmgMul, sliceAbsorb, sliceFreeze, onSliceHit, onSliceKill, onSliceHurt } from '../game/runMode.js';
 import { dropVial, popVialsAt } from '../game/vials.js';
 import { dropFood, breakFoodAt } from '../game/food.js';
 import { lowHealth } from '../game/announcer.js';
@@ -104,10 +105,11 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (e.recov > 0 && !e.boss) { d *= 1.25; if (!e.openShown) { e.openShown = true; dnum(e.x, e.y + e.h + 0.6, e.z, 'OPEN', 'crit'); } } // punish the overextension
   if (e.boss) d *= onBossHit(e, d) * (e.armored || 1); // exposed bosses take more; bursts break their poise; iron-hided variants less
   if (isRunMode()) {
-    d *= frenzyMul().dmg * (run.mutDmg || 1);
+    d *= frenzyMul().dmg * (run.mutDmg || 1) * sliceDmgMul(e);
     if (run.mut && run.mut.shatter && src === 'primary' && (e.freezeT || 0) > 0) d *= 2;
   }
   d = Math.max(1, Math.round(d));
+  if (isRunMode()) d = sliceAbsorb(e, d); // Shielded elites: the bone shield soaks it first
   e.hp -= d;
   const F = TUNE.feel;
   e.flash = F.flashHit;
@@ -117,7 +119,7 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   P.lastHitT = G.time;
   if (src !== 'swarm' && src !== 'dot') streakHit(1);
   if (src !== 'turbo') turboGain(d);
-  sfx('hit');
+  sfx('hit', crit || d >= F.hitStopDmg ? 1 : 0);
   if (crit || d >= F.hitStopDmg) applyHitStop(G, F.hitStopHit);
   run.dmgBy[src] = (run.dmgBy[src] || 0) + d;
   run.dmg += d;
@@ -131,14 +133,16 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (melee && st.meleeLeech) run.hp = Math.min(st.maxHp, run.hp + st.meleeLeech * st.healMul);
   if (isRunMode() && run.mut) {
     if (run.mut.acidBolt && src === 'primary' && !e.dead) {
-      const A = TUNE.runMode.mut;
-      puddle('acid', e.x, e.z, A.acidR, A.acidT, 'p');
+      const A = TUNE.runMode.mut, Ev = TUNE.runMode.evo, ev = run.evo && run.evo.acidBolt; // Acid Torrent
+      puddle('acid', e.x, e.z, A.acidR * (ev ? Ev.acidR : 1) * (run.syn && run.syn.on.virulent ? TUNE.runMode.syn.virulent : 1), A.acidT * (ev ? Ev.acidT : 1), 'p');
     }
     if (run.mut.coldSnap && src === 'special') {
-      e.freezeT = Math.max(e.freezeT || 0, TUNE.runMode.mut.freezeT);
-      e.stun = Math.max(e.stun || 0, TUNE.runMode.mut.freezeT);
+      const Ev = TUNE.runMode.evo, ev = run.evo && run.evo.coldSnap; // Deep Freeze: longer, and it spreads
+      sliceFreeze(e, TUNE.runMode.mut.freezeT * (ev ? Ev.snapT : 1));
+      if (ev) for (const o of W.enemies) if (o !== e && !o.dead && Math.hypot(o.x - e.x, o.z - e.z) < Ev.snapSpreadR) sliceFreeze(o, Ev.snapSpreadT);
     }
   }
+  if (isRunMode()) onSliceHit(e, d, src);
   if (e.hp <= 0) kill(e);
   else maybeFlee(e);
 }
@@ -156,6 +160,7 @@ export function aoe(x, y, z, R, dm, kb, src, slow, itemFx) {
 // ---------- enemy → player ----------
 export function hurtP(d, from, raw) {
   if (G.state !== 'play') return;
+  if (!raw) logHit(d, from); // QA: run-mode damage must land inside a live marker (0 tolerance)
   if (!raw && tryParry(from)) return;
   if (!raw && P.inv > 0) { tryPerfectDodge(); return; }
   if (!raw && G.boss && G.boss.revealed) run.bossHit = true;
@@ -181,7 +186,7 @@ export function hurtP(d, from, raw) {
     if (from.corrupt === 'leech' && !from.dead) { from.hp = Math.min(from.maxHp, from.hp + from.maxHp * 0.12); puff(from.x, from.y + from.h * 0.6, from.z, 0xd02040, 6, 2); }
   }
   blood(P.x, P.y + 0.5, P.z, 0xa01010, null, raw ? 2 : 6);
-  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); applyHitStop(G, TUNE.feel.hitStopHurt); streakBreak(); }
+  if (!raw) { dnum(P.x, P.y + 1.4, P.z, '-' + d, 'heal'); sfx('hurt'); applyHitStop(G, TUNE.feel.hitStopHurt); streakBreak(); if (isRunMode()) onSliceHurt(); }
   onLowHp();
   lowHealth();
   if (run.hp <= 0) die();
@@ -211,12 +216,16 @@ export function kill(e) {
   decal(e.x, floorY(e.x, e.z) + 0.01, e.z, rand(GR.decalMin, GR.decalMax) * (big ? GR.decalBig : 1) * (e.sc || 1), e.blood);
   killPop(e.x, e.y + e.h * 0.5, e.z, e.blood, big);
   feelEvent(e.boss ? 'bossDeath' : 'kill', { boss: !!e.boss, elite: !!e.elite });
-  if (isRunMode() && run.mut && run.mut.bloatBurst && run.frenzyT > 0 && !e.boss && !G._bursting) {
-    const B = TUNE.runMode.mut;
-    G._bursting = true;
+  if (isRunMode()) onSliceKill(e); // combo, cheese, kill mutations, elite moments
+  const chainEvo = isRunMode() && run.evo && run.evo.bloatBurst; // Chain Bloat: outside Frenzy too, bigger, deeper
+  if (isRunMode() && run.mut && run.mut.bloatBurst && (run.frenzyT > 0 || chainEvo) && !e.boss && (G._burstDepth || 0) < (chainEvo ? TUNE.runMode.evo.burstChain : TUNE.runMode.mut.burstChain)) {
+    // Bloat Burst chains: a burst kill can burst again, a few links deep.
+    const B = TUNE.runMode.mut, Ev = TUNE.runMode.evo, R = B.burstR * (chainEvo ? Ev.burstR : 1);
+    G._burstDepth = (G._burstDepth || 0) + 1;
     puff(e.x, e.y + e.h * 0.4, e.z, 0x8e9a70, 10, 3);
-    aoe(e.x, e.y, e.z, B.burstR, B.burstDmg, 4, 'special');
-    G._bursting = false;
+    boom(e.x, e.y + e.h * 0.4, e.z, R * 0.8, 0x8e9a70);
+    aoe(e.x, e.y, e.z, R, B.burstDmg * (run.frenzyT > 0 ? 1 : Ev.burstOutside), 4, 'special');
+    G._burstDepth--;
   }
   // Small fry die with a short ragdoll tumble (sync.js) and lose a few chunks now.
   const rag = !e.boss && !e.pred && !e.mesh && !e.rival && e.type !== 'nest';

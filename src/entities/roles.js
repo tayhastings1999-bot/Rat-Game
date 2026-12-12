@@ -12,7 +12,9 @@
 // and creature rivalries (cats eat mawlings, the shriek scatters birds).
 import { rand, randi, angD } from '../core/util.js';
 import { G, P, W, run } from '../core/state.js';
-import { fx, puff, spark, dnum } from '../fx/fx.js';
+import { puff, spark, dnum } from '../fx/fx.js';
+import { TUNE } from '../tuning.js';
+import { PAL } from '../render/palette.js';
 import { sfx } from '../audio/audio.js';
 import { M, toW, tAt, floorY, DRY } from '../world/grid.js';
 import { kill } from '../combat/combat.js';
@@ -24,7 +26,7 @@ export const ROLE_AI = {
   shieldrat(e, dt, dx, dz, d, sp) {
     groundChase(e, dt, sp * (d < 3 ? 0.45 : 1), 0);
     if (e.cd <= 0) {
-      if (d < 2.5) { e.cd = 1.9; wait(e, 0.5, e => { cone(e, 2.7, 0.9, e.dmg); e.kx -= Math.sin(e.ang) * 2; e.kz -= Math.cos(e.ang) * 2; }, 0, 'melee'); }
+      if (d < 2.5) { e.cd = 1.9; wait(e, 0.5, e => { cone(e, 2.7, 0.9, e.dmg); e.kx -= Math.sin(e.ang) * 2; e.kz -= Math.cos(e.ang) * 2; }, 0, 'melee', 2.7); }
       else e.cd = 0.3;
     }
   },
@@ -49,8 +51,7 @@ export const ROLE_AI = {
     if (e.cd <= 0) {
       if (e.allies) {
         e.cd = 3.4;
-        fx('ring', e.x, e.y, e.z, 7.5, 0x9be06a, 0.7, 0, 0.8);
-        wait(e, 0.7, healPulse, 0, 'heal');
+        wait(e, 0.7, healPulse, 0, 'heal'); // no floor ring and no danger marker: the heal reads as a glow on the mobs it heals
       } else if (d < 15) { e.cd = 2.6; wait(e, 0.5, e => { const p = aimShot(e, 7, e.dmg, 0x9be06a, 2.6); p.home = 1; }, 0, 'shot'); }
       else e.cd = 0.5;
     }
@@ -70,7 +71,7 @@ export const ROLE_AI = {
     if (e.jk <= 0) { e.jk = rand(0.3, 0.7); e.lat = rand(-1.5, 1.5); }
     groundChase(e, dt, sp, d < 6 ? e.lat : 0);
     if (e.cd <= 0) {
-      if (d < 2.1) { e.cd = 1.1; wait(e, 0.28, e => cone(e, 2.3, 1.1, e.dmg), 0, 'melee'); }
+      if (d < 2.1) { e.cd = 1.1; wait(e, 0.28, e => cone(e, 2.3, 1.1, e.dmg), 0, 'melee', 2.3); }
       else if (d < 7 && Math.random() < 0.5) { e.cd = 2.4; pounceAt(e, 0.35, 0.4, 1.4, e.dmg * 1.2, 1.4); }
       else e.cd = 0.3;
     }
@@ -85,7 +86,7 @@ export const ROLE_AI = {
     }
     groundChase(e, dt, sp * (0.55 + 0.9 * Math.max(0, Math.sin(G.time * 7 + e.ph))), 0);
     if (e.cd <= 0) {
-      if (d < 2.1) { e.cd = 1.1; wait(e, 0.3, e => bite(e, 1.9, e.dmg), 0, 'melee'); }
+      if (d < 2.1) { e.cd = 1.1; wait(e, 0.3, e => bite(e, 1.9, e.dmg), 0, 'melee', 1.9); }
       else if (d < 6 && Math.random() < 0.4) { e.cd = 2.2; pounceAt(e, 0.35, 0.45, 1.6, e.dmg * 1.2, 1.4); }
       else e.cd = 0.3;
     }
@@ -116,11 +117,11 @@ function healPulse(e) {
     if (Math.hypot(o.x - e.x, o.z - e.z) > 7.5) continue;
     o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.3);
     n++;
-    for (let i = 0; i < 5; i++) { const u = i / 5; W.parts.push({ x: e.x + (o.x - e.x) * u, y: e.y + 1.6 + (o.y + o.h * 0.6 - e.y - 1.6) * u, z: e.z + (o.z - e.z) * u, vx: 0, vy: 0.5, vz: 0, life: 0.5, c: 0x9be06a, s: 0.8, ng: true }); }
-    spark(o.x, o.y + o.h * 0.6, o.z, 0.8, 0x9be06a);
+    o.healT = TUNE.runMode.healGlow.t; // glow on the healed mob (sync.js mobColor); PAL.purple, never danger orange or the bone elite ring
+    for (let i = 0; i < 5; i++) { const u = i / 5; W.parts.push({ x: e.x + (o.x - e.x) * u, y: e.y + 1.6 + (o.y + o.h * 0.6 - e.y - 1.6) * u, z: e.z + (o.z - e.z) * u, vx: 0, vy: 0.5, vz: 0, life: 0.5, c: PAL.purple, s: 0.8, ng: true }); }
+    spark(o.x, o.y + o.h * 0.6, o.z, 0.8, PAL.purple);
   }
   sfx('heal');
-  fx('ring', e.x, e.y, e.z, 7.5, 0x9be06a, 0.4);
   if (n) dnum(e.x, e.y + e.h + 0.5, e.z, 'HEALED ' + n, 'poison');
 }
 
@@ -146,7 +147,7 @@ function revealMimic(e) {
   puff(e.x, e.y + 1, e.z, 0x6a6258, 12, 2.5);
   G.shake = Math.max(G.shake, 0.15);
   e.cd = 0.2;
-  wait(e, 0.35, e => bite(e, 2, e.dmg * 1.2), 0, 'melee');
+  wait(e, 0.35, e => bite(e, 2, e.dmg * 1.2), 0, 'melee', 2);
 }
 /** Rummaging a mimic's "bin" springs it. Returns true if it was one. */
 export function rummageMimic(b) {

@@ -16,6 +16,7 @@ import { SIGS } from '../game/signature.js';
 import { BLASTS } from '../game/turbo.js';
 import { secretText } from '../game/secrets.js';
 import { TUNE } from '../tuning.js';
+import { roomDef, roomCount } from '../game/runRooms.js';
 import { findsText } from '../game/finds.js';
 import { puList, puT, POWERUPS } from '../game/powerups.js';
 import { selFlask, heldFlasks } from '../game/shop.js';
@@ -52,9 +53,8 @@ export function renderSlots() {
 function objective() {
   if (run.mode === 'run' && run.slice) {
     const s = run.slice;
-    const names = ['Drain Mouth', 'Pipe Junction', 'Gnaw Den', 'Overflow', "Rat King's Court"];
-    const name = names[s.room] || 'Arena';
-    if (s.phase === 'boss' || s.room >= 4) return G.boss ? (G.boss.revealed ? 'Boss awake · finish it' : 'The boss is in this room') : 'The boss room';
+    const name = roomDef(s.room || 0).name || 'Arena';
+    if (s.phase === 'boss' || s.room >= roomCount()) return G.boss ? (G.boss.revealed ? 'Boss awake · finish it' : 'The boss is in this room') : 'The boss room';
     if (s.phase === 'picking' || s.phase === 'clearing') return name + ' · room cleared · pick a mutation';
     return `${name} · wave ${(s.wave || 0) + 1}/${s.waves || 1} · kill every wave`;
   }
@@ -82,7 +82,7 @@ function playerPanels() {
     const name = C.name.split(' ').pop().toUpperCase();
     const frenzyOn = r.mode === 'run';
     const tb = frenzyOn
-      ? Math.max(0, Math.min(100, (r.frenzyT > 0 ? (r.frenzyT / (TUNE.runMode.frenzy.duration || 6)) : (r.frenzy || 0) / (TUNE.runMode.frenzy.max || 100)) * 100))
+      ? Math.max(0, Math.min(100, (r.frenzyT > 0 ? (r.frenzyT / (r.frenzyDur || TUNE.runMode.frenzy.duration || 6)) : (r.frenzy || 0) / (TUNE.runMode.frenzy.max || 100)) * 100))
       : Math.max(0, Math.min(100, (r.turbo || 0) / TUNE.turbo.segments * 100));
     const hot = frenzyOn ? (r.frenzyT || 0) > 0 : (r.streak || 0) > TUNE.turbo.streak.minHits;
     const state = q.out ? 'OUT' : q.downed ? `DOWN ${Math.max(0, Math.ceil(TUNE.coop.downTime - (q.downT || 0)))}s` : '';

@@ -176,10 +176,21 @@ export function ratExtras(rat, A, hpF) {
 }
 
 export function setRat(C) {
-  if (G.rat) scene.remove(G.rat.g);
+  if (G.rat) { scene.remove(G.rat.g); disposeRat(G.rat.g); }
   G.rat = makeRat(C);
   addGlyph(G.rat, 0);
   scene.add(G.rat.g);
+}
+
+/**
+ * Free the replaced hero model's GPU buffers (Rat 7 P45: ~66 geometries leaked per restart).
+ * Geometries and materials are per-model; textures are shared module-level and stay.
+ */
+function disposeRat(g) {
+  g.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) m.dispose();
+  });
 }
 
 export const blob = new THREE.Mesh(new THREE.CircleGeometry(0.45, 12), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false }));

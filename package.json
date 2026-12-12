@@ -24,7 +24,8 @@
     "lint:sprites": "node scripts/spritelint.mjs public/sprites",
     "test:spritelint": "node scripts/spritelint-test.mjs",
     "test:sprites": "node scripts/sprites-test.mjs",
-    "test:run": "node scripts/run-mode-test.mjs"
+    "test:run": "node scripts/run-mode-test.mjs",
+    "autoplay": "node scripts/run-autoplay.mjs"
   },
   "dependencies": {
     "@fontsource/alegreya-sans": "^5.3.0",

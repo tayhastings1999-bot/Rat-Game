@@ -201,6 +201,7 @@ function buildTram(info) {
 }
 function tickTram(dt) {
   const tr = W.tram;
+  if (run.mode === 'run') { if (tr) { if (tr.mesh) tr.mesh.visible = false; W.tram = null; } return; } // no night tram or its events in run mode (P46-7)
   if (!tr || (G.testNoRoles && !tr.forced)) return; // debug: scripted tests park the tram unless they call it
   const perp = (x, z) => tr.axis === 'z' ? x - tr.c : z - tr.c, along = (x, z) => tr.axis === 'z' ? z : x;
   if (tr.state === 'idle') {
@@ -562,7 +563,7 @@ export function buildSetPieces(info) {
   const used = new Set();
   const take = f => { const L = shuffleR(lots.filter(l => !used.has(l) && f(l)))[0]; if (L) used.add(L); return L; };
   const name = D.name, chance = p => rng.next() < p;
-  if (name === 'Cinder Row' || chance(0.3)) buildTram(info);
+  if (run.mode !== 'run' && (name === 'Cinder Row' || chance(0.3))) buildTram(info);
   if (name === 'Neon Market' || chance(0.25)) { const L = take(l => (l.type === 'lot' || l.type === 'park') && l.w >= 3 && l.h >= 3); if (L) buildMarket(L); }
   if (name === 'Rust Yards' || chance(0.25)) { const L = take(l => (l.type === 'lot' || l.type === 'yard') && l.w >= 3 && l.h >= 3); if (L) buildCrane(L); }
   if (name === 'Hollow Heights' || chance(0.25)) { const L = take(l => l.type === 'park' && l.w >= 3 && l.h >= 3); if (L) buildGarden(L); }

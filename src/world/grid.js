@@ -1,7 +1,7 @@
 // The tile map every district is built on: tile types, per-tile heights,
 // path-finding flow field and body-vs-world collision.
 import { clamp } from '../core/util.js';
-import { P, W } from '../core/state.js';
+import { P, W, run } from '../core/state.js';
 
 export const T = 4;          // world units per tile
 export const WH = 4.5;       // default wall / sewer ceiling-ledge height
@@ -200,6 +200,12 @@ export function nearFree(x, z, r = 0.6, reach = 4) {
   return null;
 }
 
+/** Nearest open-floor point to (x, z), searching out to 12 u (run-mode unstick from inside walls). */
+function nearestOpen(x, z) {
+  const p = nearFree(x, z, 0.6, 40);
+  return p ? { x: p[0], z: p[1] } : null;
+}
+
 // ---------- collision ----------
 const GROUND = { ground: true };
 /**
@@ -256,6 +262,16 @@ export function collideBody(b, prevY, R, H, isP) {
   const gy = floorY(b.x, b.z, isP);
   if (b.y <= gy + 0.001 && b.vy <= 0 && gy - b.y <= 1.05) {
     if (!g || gy >= g.y) { b.y = gy; b.vy = 0; g = GROUND; }
+  }
+  // Run mode: the rat can never be under a floor. Inside a wall / solid tile (e.g. held next to the boss while it walks in
+  // through the corner wall, or shoved into one) the rat is put on the nearest open floor; under an open tile's floor it is
+  // put back on top of it. Otherwise it free-falls inside the wall down to the "Fell" reset and loses fall damage. Holes (-9)
+  // and water keep their own floors.
+  if (isP && run.mode === 'run' && gy > -5 && b.y < gy - 0.05) {
+    if (solidFor(tAt(toG(b.x), toG(b.z)), isP)) {
+      const spot = nearestOpen(b.x, b.z);
+      if (spot) { b.x = spot.x; b.z = spot.z; b.y = floorY(b.x, b.z, isP); b.vy = 0; b.vx = 0; b.vz = 0; g = g || GROUND; }
+    } else if (!g) { b.y = gy; b.vy = Math.max(0, b.vy); g = GROUND; }
   }
   b.x = clamp(b.x, -M.half + 1, M.half - 1);
   b.z = clamp(b.z, -M.half + 1, M.half - 1);
