@@ -462,7 +462,7 @@ export const TUNE = {
       light: 0.4,
       heavy: 0.5,
       boss: 0.8,
-      landHold: 0.08, // every run-mode marker (marker/warn code in fx.js) stays this long past its damage frame, so it is on screen when the hit lands
+      landHold: 0.2, // every run-mode marker (marker/warn code in fx.js) stays this long past its damage frame, so it is on screen when the hit lands. Must cover a far enemy's LOD step (3 frames x 0.05 s sim cap = 0.15 s)
     },
     hitSlop: 0, // run-mode cone / bite / pounce-land reach beyond the drawn marker radius (R38: the outline IS the damage radius)
     swoop: { r: 1.5 }, // crow swoop: marker radius = damage radius, drawn where the pass lands (path is locked at wind-up start)
