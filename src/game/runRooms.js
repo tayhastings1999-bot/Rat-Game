@@ -14,10 +14,10 @@ export const ROOMS = [
     waves: [[p('roach', 6)], [p('roach', 6), p('mawling', 2)], [p('roach', 4), p('mawling', 2)]], elites: [{ wave: 2, type: 'brute' }] },
   { name: 'Sluice Gate', sub: 'Bloats lob, crows dive', trim: 'channel',
     waves: [[p('roach', 4), p('mawling', 2)], [p('bloat', 2), p('mawling', 3)], [p('crow', 3), p('bloat', 1), p('roach', 4)]], elites: [{ wave: 2, type: 'mawling' }] },
-  { name: 'Cistern Ring', sub: 'Get behind the lids', trim: 'ring',
-    waves: [[p('spitter', 2), p('shieldrat', 2)], [p('bloat', 2), p('shieldrat', 1), p('mawling', 3)], [p('spitter', 2), p('shieldrat', 1), p('roach', 4)]], elites: [{ wave: 2, type: 'brute' }] },
+  { name: 'Cistern Ring', sub: 'Get behind the lids', trim: 'pillars',
+    waves: [[p('spitter', 1), p('shieldrat', 1), p('mawling', 3)], [p('bloat', 2), p('shieldrat', 1), p('mawling', 3)], [p('spitter', 1), p('shieldrat', 1), p('roach', 5)]], elites: [{ wave: 2, type: 'brute' }] },
   { name: 'Overflow', sub: 'Kill the priests first', trim: 'cross',
-    waves: [[p('mawling', 4), p('spitter', 2)], [p('priest', 1), p('shieldrat', 2), p('bloat', 1), p('roach', 4)], [p('priest', 1), p('mawling', 4), p('spitter', 2)]], elites: [{ wave: 1, type: 'shieldrat' }, { wave: 2, type: 'brute' }] },
+    waves: [[p('mawling', 4), p('spitter', 2)], [p('priest', 1), p('shieldrat', 1), p('bloat', 1), p('roach', 5)], [p('priest', 1), p('mawling', 4), p('spitter', 2)]], elites: [{ wave: 2, type: 'brute' }] },
 ];
 export const BOSS_ROOM = { name: "Rat King's Court", sub: 'The boss is in this room', trim: 'plain' };
 export const roomCount = () => ROOMS.length;

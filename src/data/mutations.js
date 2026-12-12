@@ -25,7 +25,7 @@ export const MUTATIONS = [
   M('rottenFeast', 'Rotten Feast', 'rot', 'gnaw', 'common', 'Every chomp bursts a poison cloud that eats nearby enemies.',
     (_st, run) => { mut(run).rottenFeast = true; }),
   M('corrosiveBlink', 'Corrosive Blink', 'rot', 'dodge', 'rare', 'Your dodge leaves a trail of acid. Dodge through crowds.',
-    (_st, run) => { mut(run).corrosiveBlink = true; }, 40),
+    (_st, run) => { mut(run).corrosiveBlink = true; }, 120),
   M('bloatBurst', 'Bloat Burst', 'rot', 'frenzy', 'epic', 'Enemies killed during Frenzy explode, chaining through the pack.',
     (_st, run) => { mut(run).bloatBurst = true; }),
   // ---- Blood: sustain, aggression
@@ -34,16 +34,16 @@ export const MUTATIONS = [
   M('redRush', 'Red Rush', 'blood', 'dodge', 'common', 'Dodging through an enemy makes it bleed.',
     (_st, run) => { mut(run).redRush = true; }),
   M('frenziedFangs', 'Frenzied Fangs', 'blood', 'frenzy', 'rare', 'Frenzy lasts 3 s longer, and every kill in Frenzy adds 0.5 s.',
-    (_st, run) => { mut(run).frenziedFangs = true; }, 50),
+    (_st, run) => { mut(run).frenziedFangs = true; }, 150),
   M('hemorrhage', 'Hemorrhage', 'blood', 'primary', 'epic', 'Every 4th primary hit opens a wound: big bleed and a sip of health.',
-    (_st, run) => { mut(run).hemorrhage = true; }, 90),
+    (_st, run) => { mut(run).hemorrhage = true; }, 250),
   // ---- Frost: control, burst
   M('coldSnap', 'Cold Snap', 'frost', 'special', 'common', 'Your special freezes enemies it hits for 1.5 s.',
     (_st, run) => { mut(run).coldSnap = true; }),
   M('iceSkid', 'Ice Skid', 'frost', 'dodge', 'rare', 'Dodge travels 40% farther and chills everything you pass.',
     (_st, run) => { mut(run).iceSkid = true; }),
   M('frozenFeast', 'Frozen Feast', 'frost', 'gnaw', 'rare', 'Starting a gnaw freezes enemies around you for 1 s. Eat in peace.',
-    (_st, run) => { mut(run).frozenFeast = true; }, 60),
+    (_st, run) => { mut(run).frozenFeast = true; }, 180),
   M('shatter', 'Shatter', 'frost', 'primary', 'epic', 'Hits on frozen enemies deal double damage; frozen kills shatter into shards.',
     (_st, run) => { mut(run).shatter = true; }),
 ];

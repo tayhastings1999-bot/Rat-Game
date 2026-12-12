@@ -468,7 +468,7 @@ function updateSolo(dt) {
   tickFeel(dt);
   tickObjective(dt);
   tickPersonality(dt, st.maxHp);
-  tickRoles(dt);
+  if (!isRunMode()) tickRoles(dt); // campaign ambushers (hidden lurkers) never spawn in run mode: they blocked room clears
   tickSig(dt);
   if (!isRunMode()) tickTurbo(dt);
   tickVials(dt);

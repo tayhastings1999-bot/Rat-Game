@@ -7,7 +7,7 @@ import { G, P, W, run, st } from '../core/state.js';
 import { TUNE } from '../tuning.js';
 import { mutationById, synergyFor, SYNERGY } from '../data/mutations.js';
 import { genArena, arenaRoom } from '../world/arenaGen.js';
-import { toW, DRY, tAt } from '../world/grid.js';
+import { toW, DRY, tAt, M, gi, floorY } from '../world/grid.js';
 import { spawnEnemy } from '../entities/mobs.js';
 import { CLASSES } from '../data/classes.js';
 import { sfx } from '../audio/audio.js';
@@ -205,7 +205,8 @@ function spawnPts() {
   ];
   for (const [gx, gz] of pads) {
     const x = toW(gx), z = toW(gz);
-    if (DRY(tAt(gx, gz)) && Math.hypot(x - cx, z - cz) > 4) out.push([x, z]);
+    // Floor tiles only: never on a pillar top or in water.
+    if (DRY(tAt(gx, gz)) && !(M.hgt[gi(gx, gz)] > 0.01) && Math.hypot(x - cx, z - cz) > 4) out.push([x, z]);
   }
   // Furthest from the rat first, so a fresh wave never lands on top of you.
   out.sort((a, b) => Math.hypot(b[0] - P.x, b[1] - P.z) - Math.hypot(a[0] - P.x, a[1] - P.z));
@@ -215,7 +216,7 @@ function spawnPts() {
 /** Room ramp: HP and damage grow per room so the act builds to the boss. */
 function rampEnemy(e, room) {
   const R = RM().ramp;
-  const hm = 1 + R.hp * room, dm = 1 + R.dmg * room;
+  const hm = (1 + R.hp * room) * RM().enemyHp, dm = (1 + R.dmg * room) * RM().enemyDmg;
   e.maxHp = Math.round(e.maxHp * hm);
   e.hp = e.maxHp;
   e.dmg *= dm;
@@ -299,9 +300,34 @@ export function tickRunMode(dt) {
       // The next wave lands while the last one is still mopping up: no dead air.
       if (live <= RM().waveCarry && simT() - s.waveAt >= RM().waveGap) spawnWave(s.wave + 1);
     } else if (!live) roomCleared();
+    tickStragglers(dt);
   } else if (s.phase === 'clearing') {
     s.pickT -= dt;
     if (s.pickT <= 0) payReward();
+  }
+}
+
+/**
+ * Failsafe: an enemy that is stuck (on a pillar, in a wall, kiting forever) gets put back on the floor
+ * near the rat once it has gone TUNE.runMode.straggle seconds without being hit and the room is down to a few.
+ */
+function tickStragglers(dt) {
+  const s = run.slice;
+  s.stragT = (s.stragT || 0) + dt;
+  if (s.stragT < 1) return;
+  s.stragT = 0;
+  const live = liveWave();
+  if (live.length > 3 || s.wave + 1 < s.waves) return;
+  const r = arenaRoom();
+  for (const e of live) {
+    const quiet = simT() - Math.max(e.born || 0, e.hitT != null ? e.hitT : -1e9, s.waveAt);
+    const out = e.x < toW(r.x) - 2 || e.x > toW(r.x + r.w) + 2 || e.z < toW(r.y) - 2 || e.z > toW(r.y + r.h) + 2 || e.y > floorY(e.x, e.z) + 1.2;
+    if (quiet < RM().straggle && !out) continue;
+    const [x, z] = spawnPts()[0];
+    e.x = x; e.z = z; e.y = floorY(x, z); e.vx = e.vy = e.vz = 0;
+    e.hitT = simT();
+    puff(x, e.y + 0.3, z, 0x5a4e44, 8, 2);
+    logEv('straggler', { type: e.type });
   }
 }
 
@@ -313,6 +339,8 @@ function roomCleared() {
   s.pickT = RM().pickDelay;
   s.stats.rooms++;
   addCheese(RM().cheese.room);
+  // A breather: clearing a room patches you up a little.
+  run.hp = Math.min(st.maxHp, run.hp + st.maxHp * RM().clearHeal);
   logEv('room-clear', { room: s.room });
   banner('Room cleared', REWARDS[s.reward] ? REWARDS[s.reward].name : '', 1200);
   sfx('level');

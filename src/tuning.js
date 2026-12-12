@@ -465,7 +465,7 @@ export const TUNE = {
       landHold: 0.05, // pounce marker stays this long past the leap: damage lands on the frame after it ends
     },
     mut: {
-      acidT: 2,
+      acidT: 1.6,
       acidR: 1.15,
       acidDps: 5,
       burstR: 2.4,
@@ -475,7 +475,7 @@ export const TUNE = {
       freezeT: 1.5,
       burstChain: 3, // Bloat Burst: how many links a burst chain may run
       rotCloudR: 2.6, // Rotten Feast cloud radius, damage and poison
-      rotCloudDmg: 6,
+      rotCloudDmg: 10,
       rotPoisonT: 3,
       rotPoisonDps: 4,
       blinkStep: 0.7, // Corrosive Blink: acid every 0.7 u of dodge travel
@@ -504,10 +504,14 @@ export const TUNE = {
       permaT: 1,
       permaVuln: 1.25,
     },
+    enemyHp: 1.5, // run-mode enemy HP / damage × (balance knobs, docs/BALANCE_M2.md)
+    enemyDmg: 0.65,
+    clearHeal: 0.25, // share of max HP healed on every room clear
+    straggle: 15, // seconds without a hit before a last-wave straggler is put back near the rat
     waveCarry: 1, // the next wave spawns when this many enemies (or fewer) are left…
     waveGap: 0.6, // …and at least this long after the last wave landed
     ramp: { hp: 0.14, dmg: 0.07 }, // per room: enemy HP ×(1 + hp·room), damage ×(1 + dmg·room)
-    elite: { hp: 2.6, dmg: 1.3, sc: 1.3, shield: 0.6, swiftSpd: 1.45, splitHp: 0.35, splitSc: 0.72 },
+    elite: { hp: 2.2, dmg: 1.1, sc: 1.3, shield: 0.6, swiftSpd: 1.45, splitHp: 0.35, splitSc: 0.72 },
     rarity: { common: 60, rare: 30, epic: 10 }, // pick weights
     rarityElite: { common: 10, rare: 55, epic: 35 }, // after an Elite Lair
     rerolls: 1, // per pick screen
@@ -526,9 +530,9 @@ export const TUNE = {
     },
     cheese: { kill: 1, room: 8, elite: 10, boss: 60, comboPer: 0.5 }, // comboPer: × best combo, paid at run end
     juice: { eliteStop: 0.16, eliteShake: 0.9, bossPhaseStop: 0.3, phaseShake: 1.0 }, // render-only freezes; shake × settings.shake
-    boss: { hpMul: 0.7 }, // run-mode boss HP × (campaign boss HP)
+    boss: { hpMul: 1.0 }, // run-mode boss HP × (campaign boss HP)
     meta: {
-      perks: { hungry: 40, thickHide: 60, twinDodge: 120, mutantBlood: 150 }, // cheese costs
+      perks: { hungry: 120, thickHide: 180, twinDodge: 300, mutantBlood: 400 }, // cheese costs
       thickHp: 25,
       hungry: 50,
     },
