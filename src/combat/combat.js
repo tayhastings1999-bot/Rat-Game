@@ -132,10 +132,14 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   if (melee && st.meleeLeech) run.hp = Math.min(st.maxHp, run.hp + st.meleeLeech * st.healMul);
   if (isRunMode() && run.mut) {
     if (run.mut.acidBolt && src === 'primary' && !e.dead) {
-      const A = TUNE.runMode.mut;
-      puddle('acid', e.x, e.z, A.acidR * (run.syn && run.syn.on.virulent ? TUNE.runMode.syn.virulent : 1), A.acidT, 'p');
+      const A = TUNE.runMode.mut, Ev = TUNE.runMode.evo, ev = run.evo && run.evo.acidBolt; // Acid Torrent
+      puddle('acid', e.x, e.z, A.acidR * (ev ? Ev.acidR : 1) * (run.syn && run.syn.on.virulent ? TUNE.runMode.syn.virulent : 1), A.acidT * (ev ? Ev.acidT : 1), 'p');
     }
-    if (run.mut.coldSnap && src === 'special') sliceFreeze(e, TUNE.runMode.mut.freezeT);
+    if (run.mut.coldSnap && src === 'special') {
+      const Ev = TUNE.runMode.evo, ev = run.evo && run.evo.coldSnap; // Deep Freeze: longer, and it spreads
+      sliceFreeze(e, TUNE.runMode.mut.freezeT * (ev ? Ev.snapT : 1));
+      if (ev) for (const o of W.enemies) if (o !== e && !o.dead && Math.hypot(o.x - e.x, o.z - e.z) < Ev.snapSpreadR) sliceFreeze(o, Ev.snapSpreadT);
+    }
   }
   if (isRunMode()) onSliceHit(e, d, src);
   if (e.hp <= 0) kill(e);
@@ -211,13 +215,14 @@ export function kill(e) {
   killPop(e.x, e.y + e.h * 0.5, e.z, e.blood, big);
   feelEvent(e.boss ? 'bossDeath' : 'kill', { boss: !!e.boss, elite: !!e.elite });
   if (isRunMode()) onSliceKill(e); // combo, cheese, kill mutations, elite moments
-  if (isRunMode() && run.mut && run.mut.bloatBurst && run.frenzyT > 0 && !e.boss && (G._burstDepth || 0) < TUNE.runMode.mut.burstChain) {
+  const chainEvo = isRunMode() && run.evo && run.evo.bloatBurst; // Chain Bloat: outside Frenzy too, bigger, deeper
+  if (isRunMode() && run.mut && run.mut.bloatBurst && (run.frenzyT > 0 || chainEvo) && !e.boss && (G._burstDepth || 0) < (chainEvo ? TUNE.runMode.evo.burstChain : TUNE.runMode.mut.burstChain)) {
     // Bloat Burst chains: a burst kill can burst again, a few links deep.
-    const B = TUNE.runMode.mut;
+    const B = TUNE.runMode.mut, Ev = TUNE.runMode.evo, R = B.burstR * (chainEvo ? Ev.burstR : 1);
     G._burstDepth = (G._burstDepth || 0) + 1;
     puff(e.x, e.y + e.h * 0.4, e.z, 0x8e9a70, 10, 3);
-    boom(e.x, e.y + e.h * 0.4, e.z, B.burstR * 0.8, 0x8e9a70);
-    aoe(e.x, e.y, e.z, B.burstR, B.burstDmg, 4, 'special');
+    boom(e.x, e.y + e.h * 0.4, e.z, R * 0.8, 0x8e9a70);
+    aoe(e.x, e.y, e.z, R, B.burstDmg * (run.frenzyT > 0 ? 1 : Ev.burstOutside), 4, 'special');
     G._burstDepth--;
   }
   // Small fry die with a short ragdoll tumble (sync.js) and lose a few chunks now.

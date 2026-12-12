@@ -5,7 +5,7 @@
 import { $, rand } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { TUNE } from '../tuning.js';
-import { mutationById, synergyFor, SYNERGY } from '../data/mutations.js';
+import { mutationById, synergyFor, SYNERGY, evolutionOf } from '../data/mutations.js';
 import { genArena, arenaRoom } from '../world/arenaGen.js';
 import { toW, DRY, tAt, M, gi, floorY } from '../world/grid.js';
 import { spawnEnemy } from '../entities/mobs.js';
@@ -93,6 +93,7 @@ export function noteInput(kind) {
 }
 
 // ---------- slice bootstrap ----------
+const evo = () => run.evo || {};
 const syn = () => (run.syn && run.syn.on) || {};
 
 export function initSlice() {
@@ -128,6 +129,8 @@ export function initSlice() {
   run.dodgeMax = 1;
   run.dodgeCharges = 1;
   run.mut = {};
+  run.evo = {};
+  run.gluttonHp = 0;
   run.syn = synergyFor([]);
   run.mutDmg = 1;
   run.mutSpd = 1;
@@ -397,6 +400,12 @@ function drawChoices(rareBias, exclude = []) {
     out.push(bag.splice(i, 1)[0]);
   }
   while (out.length < 3) out.push(unlocked[out.length % unlocked.length]);
+  // Evolutions: an owned mutation comes back as its evolution, never as a dead repeat.
+  const evos = s.picks.map(evolutionOf).filter(ev => ev && !s.picks.includes(ev.id) && !exclude.includes(ev.id));
+  for (let i = 0; i < out.length && evos.length; i++) if (s.picks.includes(out[i].id)) out[i] = evos.splice(Math.floor(Math.random() * evos.length), 1)[0];
+  if (evos.length && !out.some(m => m.base) && (rareBias || Math.random() < RM().evo.offer)) {
+    out[Math.floor(Math.random() * out.length)] = evos[Math.floor(Math.random() * evos.length)];
+  }
   return out;
 }
 
@@ -441,6 +450,11 @@ function takeMutation(m, silent) {
   const before = syn();
   m.apply(st, run);
   s.picks.push(m.id);
+  if (m.base) {
+    if (m.base === 'iceSkid') refillDodge(true);
+    logEv('evolve', { id: m.id, base: m.base });
+    if (!silent) { banner(`Evolved: ${m.name}`, m.desc, 2600); sfx('level'); }
+  }
   run.syn = synergyFor(s.picks);
   const now = syn();
   for (const k of Object.keys(SYNERGY)) for (const y of SYNERGY[k]) {
@@ -617,10 +631,11 @@ export function onSliceHit(e, d, src) {
   if (s.combo > 0) s.comboT = Math.max(s.comboT, RM().combo.hitKeep);
   if (src === 'primary') {
     s.hitN++;
-    if (run.mut.hemorrhage && s.hitN % Mu.hemoEvery === 0 && !e.dead) {
+    const exs = evo().hemorrhage; // Exsanguinate: every 3rd hit, double heal
+    if (run.mut.hemorrhage && s.hitN % (exs ? RM().evo.hemoEvery : Mu.hemoEvery) === 0 && !e.dead) {
       e.pT = Math.max(e.pT || 0, Mu.hemoBleedT);
       e.pD = Math.max(e.pD || 0, Mu.hemoBleedDps);
-      run.hp = Math.min(st.maxHp, run.hp + Mu.hemoHeal);
+      run.hp = Math.min(st.maxHp, run.hp + Mu.hemoHeal * (exs ? RM().evo.hemoHeal : 1));
       dnum(e.x, e.y + e.h + 0.5, e.z, 'WOUND', 'crit');
       puff(e.x, e.y + e.h * 0.6, e.z, 0xa01010, 8, 2.5);
     }
@@ -673,12 +688,14 @@ export function onSliceKill(e) {
   addCheese(RM().cheese.kill * comboMul());
   if (syn().bloodScent) run.hp = Math.min(st.maxHp, run.hp + Sy.scentHeal);
   if (syn().plague) puddle('acid', e.x, e.z, Mu.acidR * (syn().virulent ? Sy.virulent : 1), Mu.acidT, 'p');
-  if (run.mut.frenziedFangs && run.frenzyT > 0) { run.frenzyT = Math.min(run.frenzyDur, run.frenzyT + Mu.fangsKill); }
+  if (run.mut.frenziedFangs && run.frenzyT > 0) { run.frenzyT = Math.min(run.frenzyDur, run.frenzyT + (evo().frenziedFangs ? RM().evo.fangsKill : Mu.fangsKill)); }
   if (run.mut.shatter && (e.freezeT || 0) > 0 && !G._bursting) {
     G._bursting = true;
-    spark(e.x, e.y + e.h * 0.5, e.z, 1.6, 0x3bf2ff);
-    puff(e.x, e.y + e.h * 0.5, e.z, 0x3bf2ff, 12, 4);
-    aoe(e.x, e.y, e.z, Mu.shatterR, Mu.shatterDmg, 6, 'special');
+    const storm = evo().shatter, Ev = RM().evo, R = Mu.shatterR * (storm ? Ev.shatterR : 1); // Shatterstorm
+    spark(e.x, e.y + e.h * 0.5, e.z, storm ? 2.4 : 1.6, 0x3bf2ff);
+    puff(e.x, e.y + e.h * 0.5, e.z, 0x3bf2ff, storm ? 20 : 12, 4);
+    aoe(e.x, e.y, e.z, R, Mu.shatterDmg * (storm ? Ev.shatterDmg : 1), 6, 'special');
+    if (storm) for (const o of W.enemies) if (!o.dead && Math.hypot(o.x - e.x, o.z - e.z) < R + (o.r || 0.4)) sliceFreeze(o, Ev.shatterFreeze);
     G._bursting = false;
   }
   if (e.runElite) eliteDown(e);
@@ -811,8 +828,8 @@ function startGnawSession(c) {
   startBite(c, hasGnawClip('gnawIn') ? 'in' : 'lunge');
   if (run.mut && run.mut.frozenFeast) {
     // Frozen Feast: everything close is iced for a moment, so the meal is safe.
-    const Mu = RM().mut;
-    for (const e of W.enemies) if (!e.dead && Math.hypot(e.x - P.x, e.z - P.z) < Mu.feastFreezeR) sliceFreeze(e, Mu.feastFreezeT);
+    const Mu = RM().mut, cg = evo().frozenFeast, Ev = RM().evo; // Cryo Gorge: wider, longer
+    for (const e of W.enemies) if (!e.dead && Math.hypot(e.x - P.x, e.z - P.z) < Mu.feastFreezeR * (cg ? Ev.feastFreezeR : 1)) sliceFreeze(e, Mu.feastFreezeT * (cg ? Ev.feastFreezeT : 1));
     puff(P.x, P.y + 0.3, P.z, 0x3bf2ff, 14, 4);
     logEv('frozen-feast', {});
   }
@@ -889,16 +906,22 @@ function applyChomp(c) {
   logEv('gnaw-chomp', { heal, frenzy: run.frenzy, bites: c.bites });
   logEv('frenzy-fill', { from: before, to: run.frenzy, amount: run.frenzy - before });
   dnum(P.x, P.y + 1.4, P.z, '+' + Math.round(heal), 'heal');
+  if (evo().bloodthirst && (run.gluttonHp || 0) < RM().evo.gluttonCap) { // Blood Glutton: max HP grows as you eat
+    const g = Math.min(RM().evo.gluttonHp, RM().evo.gluttonCap - (run.gluttonHp || 0));
+    run.gluttonHp = (run.gluttonHp || 0) + g;
+    st.maxHp += g;
+    run.hp = Math.min(st.maxHp, run.hp + g);
+  }
   if (run.mut && run.mut.rottenFeast) {
     // Rotten Feast: each chomp vents a poison cloud.
-    const Mu = RM().mut, R = Mu.rotCloudR * (syn().virulent ? RM().syn.virulent : 1);
+    const Mu = RM().mut, pf = evo().rottenFeast, R = Mu.rotCloudR * (pf ? RM().evo.feastR : 1) * (syn().virulent ? RM().syn.virulent : 1); // Plague Feast
     puff(c.x, (c.y || 0) + 0.6, c.z, 0xb6ff3b, 12, 3);
     for (const e of W.enemies) {
       if (e.dead || Math.hypot(e.x - c.x, e.z - c.z) > R + (e.r || 0.4)) continue;
       e.pT = Math.max(e.pT || 0, Mu.rotPoisonT);
       e.pD = Math.max(e.pD || 0, Mu.rotPoisonDps);
     }
-    aoe(c.x, c.y || 0, c.z, R, Mu.rotCloudDmg, 0, 'dot');
+    aoe(c.x, c.y || 0, c.z, R, Mu.rotCloudDmg * (pf ? RM().evo.feastDmg : 1), 0, 'dot');
   }
   puff(c.x, (c.y || 0) + 0.4, c.z, c.blood || 0xa01010, 6, 2);
   sfx('chew');
@@ -941,14 +964,14 @@ function tickFrenzy(dt) {
 export function frenzyMul() {
   if (!isRunMode() || !(run.frenzyT > 0)) return { dmg: 1, spd: 1 };
   const F = RM().frenzy, lv = (run.slice && run.slice.frenzyLv) || 0;
-  return { dmg: F.dmg + lv * RM().doors.frenzyDmg, spd: F.spd };
+  return { dmg: F.dmg + lv * RM().doors.frenzyDmg + (evo().frenziedFangs ? RM().evo.fangsDmg : 0), spd: F.spd };
 }
 
 // ---------- Dodge / movement feel ----------
 export function dodgeTune() {
   const D = RM().dodge;
   // Distance is in world units over the whole dodge, same for every hero.
-  const dist = D.dist * (run.mut && run.mut.iceSkid ? RM().mut.skidDist : 1); // Ice Skid: a longer slide
+  const dist = D.dist * (run.mut && run.mut.iceSkid ? (evo().iceSkid ? RM().evo.skidDist : RM().mut.skidDist) : 1); // Ice Skid / Glacier Slide: a longer slide
   return { ...D, dist, speed: dist / D.time };
 }
 
@@ -1027,19 +1050,27 @@ function tickDodgeMuts() {
   if (m.corrosiveBlink) {
     const last = P._blinkAt;
     if (!last || last.t0 !== P.dodgeT0 || Math.hypot(P.x - last.x, P.z - last.z) >= Mu.blinkStep) {
+      const fresh = !last || last.t0 !== P.dodgeT0, wake = evo().corrosiveBlink, Ev = RM().evo;
       P._blinkAt = { t0: P.dodgeT0, x: P.x, z: P.z };
-      puddle('acid', P.x, P.z, Mu.blinkR * (syn().virulent ? RM().syn.virulent : 1), Mu.blinkT, 'p');
+      puddle('acid', P.x, P.z, Mu.blinkR * (wake ? Ev.blinkR : 1) * (syn().virulent ? RM().syn.virulent : 1), Mu.blinkT, 'p');
+      if (fresh && wake) { // Acid Wake: a blast where the dodge began
+        boom(P.x, P.y + 0.4, P.z, Ev.wakeR * 0.8, 0xb6ff3b);
+        aoe(P.x, P.y, P.z, Ev.wakeR, Ev.wakeDmg, 3, 'special');
+        logEv('acid-wake', {});
+      }
     }
   }
   if (!m.redRush && !m.iceSkid) return;
-  const r = m.iceSkid ? 0.9 : 0.45;
+  const crim = m.redRush && evo().redRush, Ev = RM().evo; // Crimson Rush: wider, harder, heals
+  const r = Math.max(m.iceSkid ? 0.9 : 0.45, crim ? Ev.rushR : 0);
   for (const e of W.enemies) {
     if (e.dead || e.redRushHit === P.dodgeT0) continue;
     if (Math.hypot(e.x - P.x, e.z - P.z) > r + (e.r || 0.4)) continue;
     e.redRushHit = P.dodgeT0;
     if (m.redRush) {
       e.pT = Math.max(e.pT || 0, Mu.bleedT);
-      e.pD = Math.max(e.pD || 0, Mu.bleedDps);
+      e.pD = Math.max(e.pD || 0, Mu.bleedDps * (crim ? Ev.rushDps : 1));
+      if (crim) run.hp = Math.min(st.maxHp, run.hp + Ev.rushHeal);
     }
     if (m.iceSkid) sliceFreeze(e, Mu.skidFreezeT);
   }

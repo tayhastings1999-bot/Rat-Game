@@ -18,7 +18,7 @@ export function pickHtml({ choices, picks, rerolls, title, kick }) {
       return `<button class="card rcard" data-mut="${m.id}" data-i="${i}" data-rarity="${m.rarity}" style="--rc:${css(R.col)};--sc:${css(S.col)}">
       <div class="row"><span class="key px">${i + 1}</span><span class="role">${chip(S.name, S.col)} ${chip(R.name, R.col)} <i class="px">${esc(m.slot)}</i></span></div>
       <b>${esc(m.name)}</b><span class="d">${esc(m.desc)}</span>
-      ${nx ? `<span class="syn px">${esc(S.name)} ${nx.at - 1}→${nx.at}: ${esc(nx.name)}</span>` : ''}</button>`;
+      ${m.base ? `<span class="syn px">Evolves ${esc(m.base.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()))}</span>` : nx ? `<span class="syn px">${esc(S.name)} ${nx.at - 1}→${nx.at}: ${esc(nx.name)}</span>` : ''}</button>`;
     }).join('')}</div>
     <div class="btns"><button class="btn ghost" id="rerollBtn" ${rerolls > 0 ? '' : 'disabled'}>Reroll (${rerolls})</button>
     <span class="px" style="font-size:12px">Press 1–3 · R to reroll</span></div></div>`;

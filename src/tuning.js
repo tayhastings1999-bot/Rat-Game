@@ -494,6 +494,16 @@ export const TUNE = {
       shatterR: 2.6, // Shatter: frozen kills burst for area damage
       shatterDmg: 14,
     },
+    // Evolutions (data/mutations.js EVOLUTIONS): offer = chance a pick screen shows one when you own its base
+    // (an Elite Lair pick always does). The rest are multipliers on the base mutation's numbers.
+    evo: {
+      offer: 0.65,
+      acidR: 1.6, acidT: 1.5, feastR: 1.5, feastDmg: 2, wakeR: 2.4, wakeDmg: 16, blinkR: 1.5,
+      burstOutside: 0.5, burstChain: 6, burstR: 1.4, gluttonHp: 2, gluttonCap: 20,
+      rushDps: 2, rushR: 0.9, rushHeal: 2, fangsKill: 1, fangsDmg: 0.25, hemoEvery: 3, hemoHeal: 2,
+      snapT: 2, snapSpreadR: 2.6, snapSpreadT: 1, skidDist: 1.6, feastFreezeR: 1.5, feastFreezeT: 2,
+      shatterDmg: 2, shatterR: 1.4, shatterFreeze: 0.8,
+    },
     // Strain synergies (data/mutations.js SYNERGY) at 2 and 3 picks of one strain.
     syn: {
       virulent: 1.5, // Rot 2: acid / poison radius ×

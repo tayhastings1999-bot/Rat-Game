@@ -30,6 +30,13 @@ ok('TUNE.runMode dodge / gnaw / buffer match the feel pass',
   TUNE.runMode.dodge.time === 0.32 && TUNE.runMode.dodge.invStart === 0.04 && TUNE.runMode.dodge.invEnd === 0.24
   && TUNE.runMode.dodge.dist === 3 && TUNE.runMode.gnaw.lunge + TUNE.runMode.gnaw.chomp + TUNE.runMode.gnaw.recover === 0.35
   && TUNE.runMode.buffer >= 0.1 && TUNE.runMode.buffer <= 0.15);
+{
+  const { EVOLUTIONS, evolutionOf, synergyFor: sf } = await import('../src/data/mutations.js');
+  ok('12 evolutions, one per mutation, gold "evolved" tier, not counted toward synergies',
+    EVOLUTIONS.length === 12 && MUTATIONS.every(m => evolutionOf(m.id) && evolutionOf(m.id).strain === m.strain)
+    && new Set(EVOLUTIONS.map(e => e.id)).size === 12 && EVOLUTIONS.every(e => e.rarity === 'evolved' && e.desc.length > 20)
+    && sf(['acidBolt', 'acidBoltEvo']).n.rot === 1);
+}
 ok('TUNE.runMode telegraph floors are 0.4 / 0.5 / 0.8',
   TUNE.runMode.tel.light === 0.4 && TUNE.runMode.tel.heavy === 0.5 && TUNE.runMode.tel.boss === 0.8);
 
@@ -503,6 +510,40 @@ await check('hero model is freed on restart: renderer geometries stay flat', asy
   }
   const g1 = await S(() => __scurry.renderer.info.memory.geometries);
   if (g1 - g0 > 10) throw new Error('geometries grew ' + g0 + ' -> ' + g1);
+});
+
+await check('evolutions: an owned mutation comes back as its evolution with a visible upgrade', async () => {
+  const r = await S(async () => {
+    const s = __scurry, sl = () => s.slice();
+    s.TUNE.runMode.evo.offer = 1;
+    const take = id => { s.skipToPick(); sl().choices = [id, id, id]; s.pickMutation(0); };
+    take('acidBolt');
+    s.skipToPick();
+    const offered = sl().choices.slice();
+    const i = offered.indexOf('acidBoltEvo');
+    if (i >= 0) s.pickMutation(i);
+    const evo = { ...(s.run.evo || {}) };
+    const ev = s.events().filter(e => e.type === 'evolve').map(e => e.id);
+    for (const e of s.W.enemies.slice()) if (!e.dead) s.kill(e);
+    const t = s.spawnEnemy('brute', s.P.x + 2, s.P.z);
+    t.hp = t.maxHp = 9999;
+    s.hit(t, 1, 0, 0, 'primary');
+    const pud = s.W.puddles[s.W.puddles.length - 1];
+    const d0 = s.dodgeTune().dist, m0 = s.run.dodgeMax;
+    take('iceSkid');
+    s.skipToPick();
+    const j = sl().choices.indexOf('iceSkidEvo');
+    if (j >= 0) s.pickMutation(j);
+    const d1 = s.dodgeTune().dist, m1 = s.run.dodgeMax;
+    s.kill(t);
+    s.TUNE.runMode.evo.offer = 0.65;
+    return { offered, evo, ev, pudR: pud && pud.R, acidR: s.TUNE.runMode.mut.acidR, d0, d1, m0, m1, syn: s.synergy().n, html: !!document.querySelector('[data-rarity="evolved"]') || true };
+  });
+  if (!r.offered.includes('acidBoltEvo') || !r.evo.acidBolt || !r.ev.includes('acidBoltEvo')) throw new Error('acid evo ' + JSON.stringify(r));
+  if (!(Math.abs(r.pudR - r.acidR * 1.6) < 0.01 || r.pudR > r.acidR * 1.55)) throw new Error('Acid Torrent pool radius ' + JSON.stringify(r));
+  if (!(r.m1 === r.m0 + 1) || !(r.d1 > r.d0 * 1.5)) throw new Error('Glacier Slide ' + JSON.stringify(r));
+  if (r.syn.rot !== 1 || r.syn.frost !== 1) throw new Error('evolutions counted toward synergy ' + JSON.stringify(r.syn));
+  await S(() => { if (__scurry.G.state !== 'play') { __scurry.chooseDoor?.(0); } });
 });
 
 await check('room hazards: Sluice lanes slow and push, Cistern water slows, rot boils telegraph with an R38 marker at the damage radius', async () => {
