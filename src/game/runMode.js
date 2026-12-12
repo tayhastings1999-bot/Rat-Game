@@ -390,9 +390,14 @@ function drawChoices(rareBias, exclude = []) {
   const pool = poolIds().filter(id => !s.picks.includes(id) && !exclude.includes(id)).map(mutationById);
   // Never fall back to locked mutations: top up from the unlocked pool (shown or already taken).
   const unlocked = poolIds().map(mutationById);
-  const bag = pool.slice();
+  let bag = pool.slice();
   for (const m of unlocked) if (bag.length < 3 && !bag.includes(m) && !s.picks.includes(m.id)) bag.push(m);
   for (const m of unlocked) if (bag.length < 3 && !bag.includes(m)) bag.push(m);
+  // Elite Lair spoils are rare or better: commons never enter the draw (P46-10), unless fewer than 3 others exist.
+  if (rareBias) {
+    const up = bag.filter(m => m.rarity !== 'common'), more = unlocked.filter(m => m.rarity !== 'common' && !up.includes(m));
+    bag = up.length >= 3 ? up : up.concat(more);
+  }
   const out = [];
   while (out.length < 3 && bag.length) {
     const tot = bag.reduce((a, m) => a + (W8[m.rarity] || 1), 0);
@@ -1186,6 +1191,8 @@ export function sliceApi() {
     // Test helpers: wipe a room's wave and force the pick / boss.
     skipToPick() { if (!isRunMode()) return; const s = run.slice; if (s.phase === 'combat') roomCleared(); s.phase = 'clearing'; openMutationPick(false); },
     skipToBoss() { if (!isRunMode()) return; run.slice.room = RM().rooms; loadSliceRoom(); },
+    /** QA: rarity of the 3 cards an Elite Lair pick (or a normal pick) would show, n draws. */
+    draftRarities(elite, n = 1) { if (!isRunMode()) return []; const out = []; for (let i = 0; i < n; i++) out.push(drawChoices(!!elite).map(m => m.rarity)); return out; },
     skipToRoom(n) { if (!isRunMode()) return; run.slice.room = Math.max(0, Math.min(RM().rooms, n | 0)); loadSliceRoom(); },
     /** Kill every wave of the current room (waves spawn as the last one empties). */
     clearRoom() {
