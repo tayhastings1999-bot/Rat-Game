@@ -22,6 +22,7 @@ import { has } from '../render/atlas.js';
 import { setRunEventLog } from './feel.js';
 import { ROOMS, roomDef, rollDoors, ELITE_KEYS, ELITE_EXTRA, ELITE_MODS, REWARDS } from './runRooms.js';
 import { loadMeta, poolIds, shopItems, buy, bankRun, hasPerk, resetMeta } from './runMeta.js';
+import { setupHazards, tickHazards, hazState, waterAt } from './runHazards.js';
 import { pickHtml, doorsHtml, summaryHtml, hudHtml, eliteLabel } from '../ui/runUi.js';
 
 
@@ -184,7 +185,8 @@ export function afterSliceWorld() {
   $('zoneName').textContent = R.name;
   const tag = boss ? 'Final room' : `Room ${s.room + 1} of ${RM().rooms}`;
   banner(R.name, `${tag} · ${s.eliteRoom && !boss ? 'Elite lair · ' : ''}${R.sub}`);
-  logEv('room-start', { room: s.room, reward: s.reward, elite: !!s.eliteRoom });
+  setupHazards(boss ? null : R.haz);
+  logEv('room-start', { room: s.room, reward: s.reward, elite: !!s.eliteRoom, haz: (!boss && R.haz) || null });
   if (boss) runSting('bossIntro');
   else spawnWave(0);
   hudShow(true);
@@ -295,6 +297,7 @@ export function tickRunMode(dt) {
   tickCombo(dt);
   tickMusic();
   tickHud();
+  tickHazards(dt, s.phase === 'combat', logEv);
   if (G.state !== 'play') return;
   if (s.phase === 'combat') {
     const live = liveWave().length;
@@ -1160,6 +1163,7 @@ export function sliceApi() {
       }
     },
     setReward(k) { if (isRunMode()) run.slice.reward = k; },
+    hazState, waterAt,
   };
 }
 

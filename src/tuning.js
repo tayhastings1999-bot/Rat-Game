@@ -517,6 +517,14 @@ export const TUNE = {
       warlock: { hp: 1.08 },
       sneak: { hp: 1.45, dmg: 1.2, taken: 0.85, leech: 0.3 },
     },
+    // Room hazards (runHazards.js): water is a layer over plain floor. slow = move ×, current = push u/s,
+    // foePush = share of the push enemies feel. Rot boils (Cistern, Overflow) use the R38 marker via warn().
+    haz: {
+      sluice: { slow: 0.78, current: 3.2, foePush: 0.8, col: 0x7fb0a0, glow: 0x0a2018, flow: [1, 0] },
+      cistern: { slow: 0.62, current: 0, foePush: 0, boilEvery: 3.4, col: 0x8aa060, glow: 0x142008, flow: [0.2, 0.15] },
+      overflow: { slow: 0.75, current: 3.8, foePush: 0.8, boilEvery: 5, col: 0x7fb0a0, glow: 0x0a2018, flow: [0, -1] },
+      boilR: 2.4, boilWind: 0.9, boilDmg: 9, boilFirst: 2.5,
+    },
     straggle: 15, // seconds without a hit before a last-wave straggler is put back near the rat
     waveCarry: 1, // the next wave spawns when this many enemies (or fewer) are left…
     waveGap: 0.6, // …and at least this long after the last wave landed

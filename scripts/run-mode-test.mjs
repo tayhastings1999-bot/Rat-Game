@@ -481,7 +481,7 @@ await check('elites, combo, reroll, run summary, cheese bank and a sub-3 s resta
 await check('enemy hit reactions: squash on light hits, stagger + flash on heavy hits, gore-gated death burst', async () => {
   const r = await S(() => {
     const { P } = __scurry, s = __scurry.run.slice;
-    const e = __scurry.spawnElite('brute', null, [P.x + 5, P.z]);
+    const e = __scurry.spawnElite('brute', 'swift', [P.x + 5, P.z]);
     const s0 = s.stats.staggers || 0;
     e.stun = 0; e.sqv = 0;
     __scurry.hit(e, 1, 0, 0, 'primary');
@@ -503,6 +503,39 @@ await check('hero model is freed on restart: renderer geometries stay flat', asy
   }
   const g1 = await S(() => __scurry.renderer.info.memory.geometries);
   if (g1 - g0 > 10) throw new Error('geometries grew ' + g0 + ' -> ' + g1);
+});
+
+await check('room hazards: Sluice lanes slow and push, Cistern water slows, rot boils telegraph with an R38 marker at the damage radius', async () => {
+  const sl = await S(async () => {
+    const s = __scurry, P = s.P;
+    s.skipToRoom(3);
+    await new Promise(r => setTimeout(r, 400));
+    const h = s.hazState();
+    let z = null;
+    for (let dz = -24; dz <= 24 && z == null; dz += 1) { const w = s.waterAt(P.x, P.z + dz); if (w && w[0] === 1) z = P.z + dz; }
+    if (z == null) return { h, err: 'no east-flowing lane' };
+    P.z = z; P.x -= 4; P.vx = P.vz = 0;
+    const x0 = P.x;
+    await new Promise(r => setTimeout(r, 120));
+    const wading = s.hazState().wading;
+    await new Promise(r => setTimeout(r, 600));
+    return { h, wading, pushed: +(P.x - x0).toFixed(2), name: document.getElementById('zoneName')?.textContent };
+  });
+  if (sl.err || sl.h.kind !== 'sluice' || !sl.wading || !(sl.pushed > 0.5)) throw new Error('sluice ' + JSON.stringify(sl));
+  await S(() => { __scurry.skipToRoom(4); });
+  await page.waitForFunction(() => __scurry.hazState().kind === 'cistern' && __scurry.G.state === 'play', null, { timeout: T(8000) });
+  await page.waitForFunction(() => __scurry.W.hazQ.some(h => Math.abs(h.R - __scurry.TUNE.runMode.haz.boilR) < 1e-6), null, { timeout: T(12000) });
+  const snap = await S(() => {
+    const s = __scurry, Tel = s.TUNE.runMode.tel, R = s.TUNE.runMode.haz.boilR;
+    const marks = s.activeMarkers().filter(m => (m.kind === 'markerRing' || m.kind === 'markerFill') && Math.abs((m.R || 0) - R) < 1e-6);
+    const boil = s.W.hazQ.find(h => Math.abs(h.R - R) < 1e-6);
+    return { n: marks.length, cols: marks.map(m => m.col), wet: !!s.waterAt(boil.x, boil.z), legacy: s.activeMarkers().filter(m => m.kind === 'warn').length, ev: s.events().filter(e => e.type === 'boil').length, edge: Tel.edge, core: Tel.core };
+  });
+  if (snap.n < 2 || !snap.cols.every(c => c === snap.edge || c === snap.core) || snap.legacy || !snap.wet || snap.ev < 1) throw new Error('boil marker ' + JSON.stringify(snap));
+  const ov = await S(async () => { __scurry.skipToRoom(5); await new Promise(r => setTimeout(r, 300)); return __scurry.hazState(); });
+  if (ov.kind !== 'overflow' || !(ov.tiles > 0)) throw new Error('overflow ' + JSON.stringify(ov));
+  await S(async () => { __scurry.skipToRoom(0); await new Promise(r => setTimeout(r, 300)); });
+  if ((await S(() => __scurry.hazState().kind)) !== null) throw new Error('hazards leaked into Drain Mouth');
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
