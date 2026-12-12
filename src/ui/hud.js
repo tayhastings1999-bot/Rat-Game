@@ -16,6 +16,7 @@ import { SIGS } from '../game/signature.js';
 import { BLASTS } from '../game/turbo.js';
 import { secretText } from '../game/secrets.js';
 import { TUNE } from '../tuning.js';
+import { roomDef, roomCount } from '../game/runRooms.js';
 import { findsText } from '../game/finds.js';
 import { puList, puT, POWERUPS } from '../game/powerups.js';
 import { selFlask, heldFlasks } from '../game/shop.js';
@@ -52,9 +53,8 @@ export function renderSlots() {
 function objective() {
   if (run.mode === 'run' && run.slice) {
     const s = run.slice;
-    const names = ['Drain Mouth', 'Pipe Junction', 'Gnaw Den', 'Overflow', "Rat King's Court"];
-    const name = names[s.room] || 'Arena';
-    if (s.phase === 'boss' || s.room >= 4) return G.boss ? (G.boss.revealed ? 'Boss awake · finish it' : 'The boss is in this room') : 'The boss room';
+    const name = roomDef(s.room || 0).name || 'Arena';
+    if (s.phase === 'boss' || s.room >= roomCount()) return G.boss ? (G.boss.revealed ? 'Boss awake · finish it' : 'The boss is in this room') : 'The boss room';
     if (s.phase === 'picking' || s.phase === 'clearing') return name + ' · room cleared · pick a mutation';
     return `${name} · wave ${(s.wave || 0) + 1}/${s.waves || 1} · kill every wave`;
   }
