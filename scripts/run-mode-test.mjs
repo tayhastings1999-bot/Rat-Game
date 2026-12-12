@@ -603,9 +603,19 @@ await check('sound pass: v4 SFX samples load, sfx voices are capped, and a hit s
 });
 
 
+
+// Parked room enemies stay alive so the room never clears mid-check; make sure we are in live combat before a scenario.
+async function ensureCombat(room = 1) {
+  const okNow = await page.evaluate(() => __scurry.G.state === 'play' && __scurry.run.slice && __scurry.run.slice.phase === 'combat');
+  if (okNow) return;
+  await page.evaluate(n => { __scurry.skipToRoom(n); }, room);
+  await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.slice.phase === 'combat', null, { timeout: T(10000) });
+  await page.evaluate(() => { __scurry.god(true); });
+}
+
 // ---- P46-2..P46-11: every run-mode attack's R38 marker matches its damage radius, is alive on the damage frame (also after a stagger / freeze), and wind-ups meet the floors ----
 const ATK_SCENARIOS = [
-  ['shieldrat', 2.0, 'cone', 2.7], ['mawling', 1.2, 'bite', 1.5], ['roach', 0.7, 'bite', 0.9], ['ghoul', 1.8, 'cone', 2.8],
+  ['shieldrat', 2.0, 'cone', 2.7], ['mawling', 1.2, 'bite', 1.5], ['roach', 0.7, 'bite', 0.9], 
   ['cat', 1.4, 'cone', 2.2], ['crow', 6, 'swoop', null], ['brute', 2.6, 'area', 3.9], ['tick', 2.2, 'pounce', null],
 ];
 await check('P46 telegraphs: marker radius = damage radius, alive on the damage frame, wind-up floors met (lidbearer, crow, bites, cones, slams, pounces)', async () => {
@@ -613,34 +623,38 @@ await check('P46 telegraphs: marker radius = damage radius, alive on the damage 
   await page.waitForFunction(() => __scurry.G.state === 'play' && __scurry.run.slice.phase === 'combat', null, { timeout: T(10000) });
   await S(() => { __scurry.god(true); __scurry.clearAtkLog(); });
   const seen = {};
+  const badAll = [];
   for (const [type, dx, kind, R] of ATK_SCENARIOS) {
+    await ensureCombat(1);
     const got = await page.evaluate(async ([type, dx, kind]) => {
       const s = __scurry, { P, W } = s;
-      for (const e of W.enemies) if (!e.dead && !e._qa) e.cd = 1e9; // park the room's own mobs so the room never clears
+      // Isolate: only this scenario's attacker is alive, nothing else can attack, and no leftover puddles / hazards.
+      for (const e of W.enemies) if (!e.dead) e.cd = 1e9; // park room enemies (killing them all would clear the room and open the mutation pick, freezing the sim)
+      W.puddles.length = 0; W.hazQ.length = 0; W.eproj.length = 0;
+      s.clearAtkLog();
       P.vx = P.vz = 0;
       const e = s.spawnEnemy(type, P.x + dx, P.z, { plain: true, force: true });
       if (!e) return { err: 'spawn ' + type };
       e._qa = true;
       const t0 = performance.now();
-      let hit = null;
-      while (performance.now() - t0 < 9000 && !hit) {
+      const mine = () => s.atkLog().filter(r => r.kind === kind && r.who === type);
+      // Wait (wall clock, so slow machines just wait longer) until this attacker resolved its attack twice or 25 s pass.
+      while (performance.now() - t0 < 25000 && mine().length < 2) {
         if (!e.dead && e.st === 'move' && e.cd > 0.2) e.cd = 0;
-        P.x += (0 - 0); // stand still
-        await new Promise(r => setTimeout(r, 120));
-        hit = s.atkLog().find(r => r.kind === kind && r.who === type) || null;
+        await new Promise(r => setTimeout(r, 60));
       }
+      const hits = mine(), all = s.atkLog().slice();
       if (!e.dead) { e.hp = 0; e.dead = true; }
-      return { hit, n: s.atkLog().length };
+      return { hits, all };
     }, [type, dx, kind]);
     seen[type] = got;
     if (got.err) throw new Error(got.err);
-    if (!got.hit) throw new Error(type + ' never produced a logged ' + kind);
-    if (R != null && Math.abs(got.hit.hitR - R) > 1e-6) throw new Error(type + ' ' + kind + ' damage radius ' + got.hit.hitR + ' != ' + R);
+    if (!got.hits.length) throw new Error(type + ' never produced a logged ' + kind);
+    if (R != null && Math.abs(got.hits[0].hitR - R) > 1e-6) throw new Error(type + ' ' + kind + ' damage radius ' + got.hits[0].hitR + ' != ' + R);
+    for (const r of got.all) if (!r.ok || (r.wind != null && r.min != null && r.wind < r.min - 1e-6)) badAll.push({ type, ...r });
   }
-  const log = await S(() => __scurry.atkLog());
-  const bad = log.filter(r => (r.path ? !r.alive : !(r.radiusOk && r.alive)) || (r.wind != null && r.min != null && r.wind < r.min - 1e-6));
-  if (bad.length) throw new Error(bad.length + '/' + log.length + ' attacks broke R38: ' + JSON.stringify(bad.slice(0, 3)));
-  const swoop = log.find(r => r.kind === 'swoop');
+  if (badAll.length) throw new Error(badAll.length + ' attacks broke R38: ' + JSON.stringify(badAll.slice(0, 3)));
+  const swoop = seen.crow.hits[0];
   if (!swoop || swoop.hitR !== TUNE.runMode.swoop.r || !swoop.radiusOk) throw new Error('crow swoop marker ' + JSON.stringify(swoop));
 });
 
@@ -697,16 +711,26 @@ await check('P46-4/5/11: boss gulp marker lasts until the cone lands, burrow-eme
       while (performance.now() - t0 < 12000 && !s.atkLog().find(pick)) { if (b.cd > 0.2 && !b.forceAtk && b.st === 'move' && !(b.gulp > 0) && !(b.burrow > 0)) b.cd = 1e9; await new Promise(r => setTimeout(r, 50)); }
       out[id] = s.atkLog().find(pick) || null;
     }
-    // Touch: no damage, a shove.
+    // Touch: no damage, a shove. Isolate from everything else that can hurt the rat: puddles, shots, hazards,
+    // and put the boss and the rat on open floor away from pits / holes, on the ground (not mid-air).
     b.cd = 1e9; b.hidden = false; b.stun = 0; b.invuln = 0; b.spd = 0; b.seq.length = 0;
     for (const e of W.enemies) if (e !== b && !e.dead) { e.hp = 0; e.dead = true; }
-    W.hazQ.length = 0;
+    W.hazQ.length = 0; W.puddles.length = 0; W.eproj.length = 0;
     for (let i = 0; i < 40 && (b.gulp > 0 || b.burrow > 0 || b.st !== 'move'); i++) await new Promise(r => setTimeout(r, 100));
+    W.puddles.length = 0; W.eproj.length = 0; W.hazQ.length = 0;
+    const M = s.M;
+    const tile = (x, z) => M.grid[Math.floor(z / 2 + M.H / 2 - 0.5) * M.W + Math.floor(x / 2 + M.W / 2 - 0.5)];
+    const open = (x, z) => { for (let dx = -3; dx <= 3; dx += 1) for (let dz = -3; dz <= 3; dz += 1) { const tp = tile(x + dx, z + dz); if (tp === 0 || tp === 7 || tp === 4) return false; } return true; };
+    let spot = null;
+    for (let rr = 0; rr <= 12 && !spot; rr += 2) for (let k = 0; k < 12 && !spot; k++) { const an = k / 12 * Math.PI * 2, x = P.x + Math.sin(an) * rr, z = P.z + Math.cos(an) * rr; if (open(x, z)) spot = { x, z }; }
+    if (spot) { b.x = spot.x; b.z = spot.z; }
+    b.y = 0; b.vy = 0;
     s.god(false);
-    P.x = b.x + b.r + 0.3; P.z = b.z; P.y = b.y; P.vx = P.vz = 0; P.invuln = 0;
+    P.x = b.x + b.r + 0.3; P.z = b.z; P.y = 0; P.vy = 0; P.vx = P.vz = 0; P.invuln = 0;
+    const falls0 = s.run.falls || 0;
     const hp0 = s.run.hp, d0 = Math.hypot(P.x - b.x, P.z - b.z);
     await new Promise(r => setTimeout(r, 250));
-    out.touch = { hp0, hp1: s.run.hp, d0, d1: Math.hypot(P.x - b.x, P.z - b.z), vx: P.vx, st: b.st, gulp: b.gulp, burrow: b.burrow, haz: W.hazQ.length, pud: W.puddles.length, tram: 0 };
+    out.touch = { hp0, hp1: s.run.hp, d0, d1: Math.hypot(P.x - b.x, P.z - b.z), falls: (s.run.falls || 0) - falls0, spot: !!spot, py: P.y, vx: P.vx, st: b.st, gulp: b.gulp, burrow: b.burrow, haz: W.hazQ.length, pud: W.puddles.length };
     s.god(true);
     return out;
   });
@@ -755,6 +779,92 @@ await check('P46-7/10/11: no campaign XP level-ups or night tram in run mode; El
   if (!(r.glow > 0)) throw new Error('healed mob did not glow');
   const [R, G, B] = r.rgb;
   if (!(B > R && R > G)) throw new Error('heal glow is not the PAL.purple family ' + JSON.stringify(r.rgb));
+});
+
+
+// ---- P46-12: knockback during a wind-up moves the body, not the hit or its marker ----
+await check('P46-12: knockback mid-wind-up leaves the marker and the damage origin where the wind-up began', async () => {
+  const r = await S(async () => {
+    const s = __scurry, { P, W } = s;
+    s.skipToRoom(1);
+    await new Promise(r => setTimeout(r, 500));
+    s.god(true);
+    const out = [];
+    for (const [type, dx] of [['roach', 0.7], ['mawling', 1.2], ['shieldrat', 2.0]]) {
+      if (s.G.state !== 'play' || s.run.slice.phase !== 'combat') { s.skipToRoom(1); await new Promise(r => setTimeout(r, 500)); s.god(true); }
+      for (const e of W.enemies) if (!e.dead) e.cd = 1e9; // park room enemies (killing them all would clear the room and open the mutation pick, freezing the sim)
+      W.puddles.length = 0; W.hazQ.length = 0;
+      s.clearAtkLog();
+      const e = s.spawnEnemy(type, P.x + dx, P.z, { plain: true, force: true });
+      e._qa = true;
+      let t0 = performance.now();
+      while (performance.now() - t0 < 8000 && e.st !== 'wind') { if (e.st === 'move' && e.cd > 0.2) e.cd = 0; await new Promise(r => setTimeout(r, 15)); }
+      if (e.st !== 'wind') { out.push({ type, err: 'no wind-up' }); continue; }
+      const lock = e.atkLock ? { ...e.atkLock } : null;
+      const mk0 = s.activeMarkers().filter(m => m.kind === 'markerRing').map(m => [m.x, m.z]);
+      // knock the attacker 3.5 u away from the rat, mid wind-up
+      const a = Math.atan2(e.x - P.x, e.z - P.z);
+      e.kx = Math.sin(a) * 30; e.kz = Math.cos(a) * 30;
+      const x0 = e.x, z0 = e.z;
+      t0 = performance.now();
+      while (performance.now() - t0 < 6000 && !s.atkLog().length) await new Promise(r => setTimeout(r, 15));
+      const hit = s.atkLog()[0] || null;
+      out.push({ type, lock, moved: Math.hypot(e.x - x0, e.z - z0), hit, mk0 });
+      if (!e.dead) { e.hp = 0; e.dead = true; }
+    }
+    return out;
+  });
+  for (const o of r) {
+    if (o.err) throw new Error(o.type + ' ' + o.err);
+    if (!o.lock || !o.hit) throw new Error(o.type + ' no lock or hit ' + JSON.stringify(o));
+    if (Math.hypot(o.hit.x - o.lock.x, o.hit.z - o.lock.z) > 0.05) throw new Error(o.type + ' damage origin moved off the marker ' + JSON.stringify(o));
+    if (!o.hit.ok) throw new Error(o.type + ' hit not on a live matching marker ' + JSON.stringify(o.hit));
+  }
+  if (!r.some(o => o.moved > 0.5)) throw new Error('knockback never moved an attacker ' + JSON.stringify(r.map(o => o.moved)));
+});
+
+// ---- P46-13: forced low fps (50 ms steps) ----
+await check('P46-13: at 20 fps (50 ms sim steps) every damage frame still has its live marker (pounce, swoop, lob, bites)', async () => {
+  const r = await S(async () => {
+    const s = __scurry, { P, W } = s;
+    s.god(true);
+    const out = {};
+    for (const [type, dx] of [['mawling', 3.5], ['tick', 2.2], ['crow', 6], ['roach', 0.7], ['shieldrat', 2.0]]) {
+      await ensureCombat(1);
+      for (const e of W.enemies) if (!e.dead) e.cd = 1e9; // park room enemies (killing them all would clear the room and open the mutation pick, freezing the sim)
+      W.puddles.length = 0; W.hazQ.length = 0; W.eproj.length = 0;
+      s.clearAtkLog();
+      const e = s.spawnEnemy(type, P.x + dx, P.z, { plain: true, force: true });
+      if (!e) { out[type] = { err: 'spawn' }; continue; }
+      e._qa = true;
+      s.qa.stepRaw(0.05, 0.05); // enter the held sim
+      for (let i = 0; i < 300 && s.atkLog().filter(x => x.who === type).length < 2; i++) {
+        if (!e.dead && e.st === 'move' && e.cd > 0.2) e.cd = 0;
+        s.qa.stepRaw(0.05, 0.05);
+      }
+      out[type] = s.atkLog().slice();
+      if (!e.dead) { e.hp = 0; e.dead = true; }
+    }
+    s.G.qaHold = false;
+    return out;
+  });
+  const missing = Object.entries(r).filter(([, v]) => v.err || !v.length).map(([k]) => k);
+  if (missing.length) throw new Error('no logged attack for ' + missing.join(','));
+  const bad = Object.entries(r).flatMap(([k, v]) => v.filter(x => !x.ok).map(x => ({ k, ...x })));
+  if (bad.length) throw new Error(bad.length + ' damage frames without a live matching marker at 20 fps: ' + JSON.stringify(bad.slice(0, 3)));
+});
+
+// ---- roster: ghoul and bat never spawn in run mode ----
+await check('roster: ghoul and bat cannot spawn in run mode (direct, forced, splitters, summons)', async () => {
+  const r = await S(() => {
+    const s = __scurry, { P } = s;
+    const a = s.spawnEnemy('ghoul', P.x + 3, P.z, { plain: true, force: true });
+    const b = s.spawnEnemy('bat', P.x - 3, P.z, { force: true });
+    const c = s.spawnEnemy('ghoul', P.x + 3, P.z + 2);
+    const live = s.W.enemies.filter(e => !e.dead && (e.type === 'ghoul' || e.type === 'bat')).length;
+    return { a: !!a, b: !!b, c: !!c, live };
+  });
+  if (r.a || r.b || r.c || r.live) throw new Error('ghoul/bat spawned in run mode ' + JSON.stringify(r));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });

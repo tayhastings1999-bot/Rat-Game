@@ -466,7 +466,8 @@ export const TUNE = {
     },
     hitSlop: 0, // run-mode cone / bite / pounce-land reach beyond the drawn marker radius (R38: the outline IS the damage radius)
     swoop: { r: 1.5 }, // crow swoop: marker radius = damage radius, drawn where the pass lands (path is locked at wind-up start)
-    bossBump: { push: 9, cd: 0.25 }, // boss contact in run mode: shove only, no damage
+    bossBump: { push: 9, cd: 0.25 },
+    puddleArm: 0.4, // P46-15: seconds after a run-mode enemy puddle appears before its first damage tick // boss contact in run mode: shove only, no damage
     healGlow: { t: 0.6, rgb: [1.06, 0.52, 2.2] }, // Rot Priest heal: glow on the healed mob, PAL.purple #7A3CFF family (enemy magic; cyan is Frost) (never #FF7A1A, never PAL.bone)
     mut: {
       acidT: 1.6,

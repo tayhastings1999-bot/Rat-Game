@@ -5,7 +5,7 @@
 import { rand, randi, clamp, angD, pick, keep, TAU, PI2 } from '../core/util.js';
 import { G, P, W, run, st } from '../core/state.js';
 import { scene } from '../render/renderer.js';
-import { fx, puff, spark, blood, dnum, swipeFx, floorMarker, floorPathMarker } from '../fx/fx.js';
+import { fx, puff, spark, blood, dnum, swipeFx, floorMarker, floorPathMarker, activeMarkers } from '../fx/fx.js';
 import { sfx } from '../audio/audio.js';
 import { banner } from '../ui/hud.js';
 import { M, G as GRAV, toW, tileAt, floorY, solidFor, flowDir, collideBody, DRY, freeSpot, nearFree } from '../world/grid.js';
@@ -79,6 +79,8 @@ export function pickType() {
  * o.corrupt picks a specific corruption.
  */
 export function spawnEnemy(type, x, z, o = {}) {
+  // The ghoul and the bat are cut from the run's roster: nothing (waves, splitters, summons, ambient) spawns them in run mode.
+  if (run.mode === 'run' && (type === 'ghoul' || type === 'bat')) return null;
   if (enemyTotal() >= 220 && !o.force) return null; // story-critical spawns (thief, champion, bounty) ignore the cap
   const D = EN[type], r0 = Math.min(1.2, (D.r || 0.5) * (o.sc || 1));
   // A walker that would appear inside a car, crate or bin on the street steps out to the nearest clear floor.
@@ -210,8 +212,12 @@ export function runWind(e, t) {
  */
 export function wait(e, t, fn, up = 0, tk, mkR, mkX = 0) {
   tk = tk || e.tkNext || 'melee';
+  e.atkLock = null;
   if (run.mode === 'run') {
     t = runWind(e, t);
+    // P46-12: the damage origin and facing are locked where the attacker stands when its wind-up starts.
+    // Knockback or drift during the wind-up moves the body, never the hit or its marker.
+    if (tk !== 'leap' && tk !== 'shot' && tk !== 'charge' && tk !== 'area' && tk !== 'heal') e.atkLock = { x: e.x, z: e.z, y: e.y, ang: e.ang };
     // Leap, shot, charge, area, swoop and heal tells are drawn at the path / landing / damage
     // radius by the attack itself (or not at all). Melee marks under the body.
     if (tk !== 'leap' && tk !== 'shot' && tk !== 'charge' && tk !== 'area' && tk !== 'heal') {
@@ -228,15 +234,16 @@ const atkInfo = e => ({ who: e.type, boss: !!e.boss, wind: e.tel0, min: runWind(
 const hitReach = (e, R, campaign) => run.mode === 'run' ? R + TUNE.runMode.hitSlop : R + campaign;
 export function bite(e, R, dmg) {
   e.lunge = 0.2;
-  const hr = hitReach(e, R, e.r * 0.5);
-  logAttack('bite', e.x, e.z, hr, atkInfo(e));
-  if (Math.hypot(P.x - e.x, P.z - e.z) < hr && P.y < e.y + e.h + 0.4 && P.y + 0.9 > e.y - 0.4) hurtP(dmg, e);
+  const hr = hitReach(e, R, e.r * 0.5), L = run.mode === 'run' && e.atkLock ? e.atkLock : e;
+  logAttack('bite', L.x, L.z, hr, atkInfo(e));
+  if (Math.hypot(P.x - L.x, P.z - L.z) < hr && P.y < L.y + e.h + 0.4 && P.y + 0.9 > L.y - 0.4) hurtP(dmg, e);
 }
 export function cone(e, R, arc, dmg) {
-  swipeFx(e.ang, R, 0xff5040, R > 3, e);
-  const dx = P.x - e.x, dz = P.z - e.z, hr = hitReach(e, R, 0.3);
-  logAttack('cone', e.x, e.z, hr, atkInfo(e));
-  if (Math.hypot(dx, dz) < hr && Math.abs(angD(Math.atan2(dx, dz), e.ang)) < arc && Math.abs(P.y - e.y) < 1.8) hurtP(dmg, e);
+  const L = run.mode === 'run' && e.atkLock ? e.atkLock : e;
+  swipeFx(L.ang, R, 0xff5040, R > 3, e);
+  const dx = P.x - L.x, dz = P.z - L.z, hr = hitReach(e, R, 0.3);
+  logAttack('cone', L.x, L.z, hr, atkInfo(e));
+  if (Math.hypot(dx, dz) < hr && Math.abs(angD(Math.atan2(dx, dz), L.ang)) < arc && Math.abs(P.y - L.y) < 1.8) hurtP(dmg, e);
 }
 export function aimShot(e, spd, dmg, col, life = 1.2, off = 0, size = 1, at = null) {
   // Mini-bosses and champions lead you fully; the horde only partly.
@@ -257,6 +264,15 @@ export function lobFlight(e, tx, tz, spd) {
   return clamp(D / spd, 0.45, 1.5);
 }
 
+/** True if a live R38 ring marker is centred on (x, z). */
+function markedAt(x, z) {
+  return activeMarkers().some(m => m.kind === 'markerRing' && Math.hypot(m.x - x, m.z - z) < 0.05);
+}
+/** P46-15: mark where a shot that leaves a puddle will land (puddle damage radius 1.6). */
+export function markPuddleShot(p, e, tx, tz, lt) {
+  if (run.mode !== 'run') return;
+  floorMarker(tx, floorY(tx, tz), tz, 1.6, lt);
+}
 export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
   const y0 = e.y + e.h * 0.7, ft = lobFlight(e, tx, tz, spd), g = GRAV * 0.55;
   const p = glob(e.x, y0, e.z, (tx - e.x) / ft, (ty + 0.3 - y0) / ft + 0.5 * g * ft, (tz - e.z) / ft, dmg, col);
@@ -267,6 +283,9 @@ export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
   p.life = 4;
   // Run mode: R38 landing marker is placed at wind-up (startLob). No purple ring.
   if (run.mode !== 'run') fx('ring', tx, ty, tz, 1.4, TK_COL.shot, ft, 0, 0.7);
+  // P46-15: a lob that leaves a puddle and was not marked at wind-up (boss missiles / spray) gets an R38 landing marker
+  // at the puddle's damage radius (1.6) for its flight.
+  else if (pud && !markedAt(tx, tz)) floorMarker(tx, floorY(tx, tz), tz, 1.6, ft);
   return p;
 }
 
@@ -295,9 +314,9 @@ export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
       st: 'leap', tt: dur, lt: dur, sx: e.x, sy: e.y, sz: e.z, tx, ty, tz, lh: hgt,
       land: e => {
         puff(e.x, e.y + 0.2, e.z, 0x9a8a7a, 6, 2);
-        const hr = hitReach(e, R, 0.3);
-        if (dmg) logAttack('pounce', e.x, e.z, hr, atkInfo(e));
-        if (dmg && Math.hypot(P.x - e.x, P.z - e.z) < hr && Math.abs(P.y - e.y) < 1.6) hurtP(dmg, e);
+        const hr = hitReach(e, R, 0.3), lx = run.mode === 'run' ? e.tx : e.x, lz = run.mode === 'run' ? e.tz : e.z; // locked landing = marker centre
+        if (dmg) logAttack('pounce', lx, lz, hr, atkInfo(e));
+        if (dmg && Math.hypot(P.x - lx, P.z - lz) < hr && Math.abs(P.y - e.y) < 1.6) hurtP(dmg, e);
         if (after && !e.dead) after(e);
       },
     });
@@ -328,14 +347,19 @@ export function swoop(e, dur, lock = null) {
 }
 
 /** Shared state machine for wind-ups, leaps, charges, dives, swoops and darts. Returns true if it moved the mob. */
-export function mobState(e, dt, dx, dz) {
+export function mobState(e, dt, dx, dz, depth = 0) {
   if (e.stun > 0) { e.stun -= dt; if (!e.fly) moveBody(e, dt, 0, 0); return true; }
   if (e.st === 'wind') {
     e.tt -= dt;
     e.tel = Math.max(0, e.tt);
     if (e.fly) { e.y += e.up * dt; collideBody(e, e.y, e.r, e.h, false); } else moveBody(e, dt, 0, 0);
     e.ang += angD(Math.atan2(dx, dz), e.ang) * Math.min(1, 8 * dt);
-    if (e.tt <= 0) { e.st = 'move'; e.tel = 0; const f = e.act; e.act = null; if (f && !e.dead) f(e); }
+    if (e.tt <= 0) {
+      const over = -e.tt; // P46-13: time past the end of the wind-up carries into the next phase
+      e.st = 'move'; e.tel = 0; const f = e.act; e.act = null; if (f && !e.dead) f(e);
+      if (run.mode === 'run' && over > 1e-9 && depth < 4 && !e.dead && !(e.stun > 0) && e.st !== 'move' && e.st !== 'wind') mobState(e, over, dx, dz, depth + 1);
+      else if (run.mode === 'run' && over > 1e-9) e.carryT = over; // boss gulp / burrow pick it up (bosses.js)
+    }
     return true;
   }
   if (e.st === 'leap') {
@@ -345,7 +369,7 @@ export function mobState(e, dt, dx, dz) {
     e.z = e.sz + (e.tz - e.sz) * u;
     e.y = e.sy + (e.ty - e.sy) * u + Math.sin(Math.PI * u) * e.lh;
     e.ang = Math.atan2(e.tx - e.sx, e.tz - e.sz);
-    if (e.tt <= 0) { e.y = e.ty; e.vy = 0; e.peak = e.y; e.st = 'move'; const f = e.land; e.land = null; if (f) f(e); }
+    if (e.tt <= 0) { const over = -e.tt; e.y = e.ty; e.vy = 0; e.peak = e.y; e.st = 'move'; const f = e.land; e.land = null; if (f) f(e); if (run.mode === 'run' && over > 1e-9 && depth < 4 && !e.dead && e.st !== 'move' && e.st !== 'leap') mobState(e, over, dx, dz, depth + 1); }
     return true;
   }
   if (e.st === 'charge') {
@@ -747,15 +771,22 @@ export function updateEnemies(dt0, cap) {
     e.atkCd -= dt * (run.atkM || 1);
     if (e.wind > 0) {
       e.wind -= dt;
-      if (e.wind <= 0) { e.lunge = 0.2; if (d < reach + 0.6 && yok) hurtP(e.dmg, e); }
+      if (e.wind <= 0) {
+        e.lunge = 0.2;
+        const L = run.mode === 'run' && e.atkLock ? e.atkLock : null;
+        const dd = L ? Math.hypot(P.x - L.x, P.z - L.z) : d;
+        if (L && (e.heavy || e.elite || e.type === 'brute')) logAttack('bite', L.x, L.z, reach + 0.6, atkInfo(e));
+        if (dd < reach + 0.6 && yok) hurtP(e.dmg, e);
+      }
     } else if (e.atkCd <= 0 && d < reach && yok) {
       const big = e.heavy || e.elite || e.type === 'brute';
       e.wind = e.fly ? 0.22 : big ? 0.55 : 0.36;
       e.tel0 = e.wind;
       e.tk = 'melee';
       e.atkCd = 1 + e.wind;
+      e.atkLock = run.mode === 'run' ? { x: e.x, z: e.z, y: e.y, ang: e.ang } : null;
       if (big) {
-        if (run.mode === 'run') floorMarker(e.x, floorY(e.x, e.z), e.z, reach + 0.6, e.wind);
+        if (run.mode === 'run') floorMarker(e.x, floorY(e.x, e.z), e.z, reach + 0.6, e.wind, { own: e });
         else fx('ring', e.x, e.y, e.z, reach + 0.6, 0xff3020, e.wind, 0, 0.9);
       }
     }

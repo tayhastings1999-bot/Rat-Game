@@ -118,8 +118,8 @@ function healPulse(e) {
     o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.3);
     n++;
     o.healT = TUNE.runMode.healGlow.t; // glow on the healed mob (sync.js mobColor); PAL.purple, never danger orange or the bone elite ring
-    for (let i = 0; i < 5; i++) { const u = i / 5; W.parts.push({ x: e.x + (o.x - e.x) * u, y: e.y + 1.6 + (o.y + o.h * 0.6 - e.y - 1.6) * u, z: e.z + (o.z - e.z) * u, vx: 0, vy: 0.5, vz: 0, life: 0.5, c: PAL.cyan, s: 0.8, ng: true }); }
-    spark(o.x, o.y + o.h * 0.6, o.z, 0.8, PAL.cyan);
+    for (let i = 0; i < 5; i++) { const u = i / 5; W.parts.push({ x: e.x + (o.x - e.x) * u, y: e.y + 1.6 + (o.y + o.h * 0.6 - e.y - 1.6) * u, z: e.z + (o.z - e.z) * u, vx: 0, vy: 0.5, vz: 0, life: 0.5, c: PAL.purple, s: 0.8, ng: true }); }
+    spark(o.x, o.y + o.h * 0.6, o.z, 0.8, PAL.purple);
   }
   sfx('heal');
   if (n) dnum(e.x, e.y + e.h + 0.5, e.z, 'HEALED ' + n, 'poison');

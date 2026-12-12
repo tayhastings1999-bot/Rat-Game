@@ -9,8 +9,11 @@ import { logAttack } from '../qa/atkLog.js';
 import { TUNE } from '../tuning.js';
 import { floorY } from '../world/grid.js';
 import { hit, hurtP } from './combat.js';
+import { PAL } from '../render/palette.js';
+import { logPuddleTick } from '../qa/atkLog.js';
 
 const PUD_CAP = 90;
+const pudDiscGeo = new THREE.CircleGeometry(1, 40);
 const pudSpr = [];
 for (let i = 0; i < PUD_CAP; i++) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -23,7 +26,29 @@ const PUD = { fire: [0xff7a2a, 5], poison: [0x8ad040, 4], sludge: [0x6ab030, 9],
 
 export function puddle(kind, x, z, R, t, own) {
   if (W.puddles.length >= PUD_CAP) W.puddles.shift();
-  W.puddles.push({ kind, x, z, y: floorY(x, z), R, t, max: t, own, tick: 0 });
+  const p = { kind, x, z, y: floorY(x, z), R, t, max: t, own, tick: 0 };
+  if (run.mode === 'run' && (own === 'e' || own === 'all')) {
+    // P46-15: run-mode enemy puddles. First damage tick no earlier than puddleArm s after it appears; the visible disc
+    // edge is exactly the damage radius for its whole life. Fire: PAL.warmBrown body + #FFF2DC flicker. Poison: PAL.lime.
+    p.tick = TUNE.runMode.puddleArm;
+    p.runPud = true;
+    const fire = kind === 'fire';
+    const m = new THREE.Mesh(pudDiscGeo, new THREE.MeshBasicMaterial({ color: fire ? PAL.warmBrown : kind === 'poison' ? PAL.lime : PUD[kind][0], transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, p.y + 0.04, z);
+    m.scale.setScalar(R);
+    scene.add(m);
+    p.disc = m;
+    if (fire) {
+      const c = new THREE.Mesh(pudDiscGeo, new THREE.MeshBasicMaterial({ color: TUNE.runMode.tel.core, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      c.rotation.x = -Math.PI / 2;
+      c.position.y = 0.01;
+      c.scale.setScalar(0.45);
+      m.add(c);
+      p.flick = c;
+    }
+  }
+  W.puddles.push(p);
 }
 
 /** Telegraph a circle on the ground, then hit whatever is still inside when it fires. */
@@ -73,7 +98,7 @@ export function tickHaz(dt) {
     if (p.tick <= 0) {
       p.tick = 0.45;
       if (p.own === 'e' || p.own === 'all') {
-        if (Math.hypot(P.x - p.x, P.z - p.z) < p.R && Math.abs(P.y - p.y) < 1.2) hurtP(D[1] * (1 + (run.T || 0) * 0.06), null, true);
+        if (Math.hypot(P.x - p.x, P.z - p.z) < p.R && Math.abs(P.y - p.y) < 1.2) { const before = run.hp; hurtP(D[1] * (1 + (run.T || 0) * 0.06), null, true); if (p.runPud && run.hp < before) logPuddleTick(p, before - run.hp); }
       }
       if (p.own !== 'e') {
         for (const e of W.enemies) {
@@ -85,6 +110,10 @@ export function tickHaz(dt) {
         }
       }
     }
+    if (p.runPud) {
+      if (p.flick) p.flick.material.opacity = 0.3 + 0.3 * Math.sin(G.time * 11 + p.x);
+      if (p.t <= 0) { scene.remove(p.disc); p.disc.material.dispose(); if (p.flick) p.flick.material.dispose(); }
+    } else {
     const sp = pudSpr[i++];
     if (sp) {
       sp.visible = true;
@@ -94,7 +123,9 @@ export function tickHaz(dt) {
       sp.material.color.setHex(D[0]);
       sp.material.opacity = 0.6 + 0.15 * Math.sin(G.time * 9 + p.x);
     }
+    }
   }
   for (; i < pudSpr.length; i++) pudSpr[i].visible = false;
+  for (const p of W.puddles) if (p.t <= 0 && p.disc) { scene.remove(p.disc); p.disc.material.dispose(); if (p.flick) p.flick.material.dispose(); p.disc = null; }
   keep(W.puddles, p => p.t > 0);
 }

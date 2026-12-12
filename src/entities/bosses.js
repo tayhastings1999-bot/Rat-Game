@@ -16,7 +16,7 @@ import { glob } from '../combat/arsenal.js';
 import { hurtP, scrapDrop, dropKey } from '../combat/combat.js';
 import { addXP } from '../game/progress.js';
 import { warn, puddle } from '../combat/hazards.js';
-import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, runWind, cone, aimShot, lobAt, pounceAt, chargeStart, swoop } from './mobs.js';
+import { spawnEnemy, mobState, moveBody, groundChase, flyTo, wait, runWind, cone, aimShot, markPuddleShot, lobAt, pounceAt, chargeStart, swoop } from './mobs.js';
 import { banner } from '../ui/hud.js';
 import { brainOf, think, lead, weigh, canAfford, spend, trySidestep, flankPoint } from './brain.js';
 import { addChest } from '../world/build.js';
@@ -381,7 +381,7 @@ const AI = {
       if (e.burrow <= 0) {
         const tx = e.x, tz = e.z, gy = floorY(tx, tz), w = isRunMode() ? Math.max(0.6, TUNE.runMode.tel.boss) : 0.6; // run mode: boss wind-up floor 0.8 s (P46-5)
         warn(tx, tz, 3.6, w, e.dmg * 1.5, { y: gy, kb: 1, tag: 'burrow', min: TUNE.runMode.tel.boss });
-        later(e, w, () => { e.hidden = false; e.y = gy; ring(e, 16, 9, e.dmg * 0.5, 0xff4a2a); G.shake = 0.6; });
+        later(e, w + Math.min(0, e.burrow) * (isRunMode() ? 1 : 0), () => { e.hidden = false; e.y = gy; ring(e, 16, 9, e.dmg * 0.5, 0xff4a2a); G.shake = 0.6; }); // P46-13: carry the burrow overflow
       }
       return;
     }
@@ -401,12 +401,20 @@ const AI = {
     const charge = n => { chargeStart(e, n < 3 ? 0.4 : 0.7, 19, 0.8, leadAim(19)); e.onChargeEnd = () => { if (n > 1) later(e, 0.2, () => charge(n - 1)); }; };
     choose(e, [
       { id: 'charge', w: 3, tag: 'gap', go: () => { e.cd = 3; charge(p >= 3 ? 3 : 1); } },
-      { id: 'spit', w: 2.5, tag: 'zone', go: () => { e.cd = 1.8; wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5, L = lead(e, 10); for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } }); } },
+      { id: 'spit', w: 2.5, tag: 'zone', go: () => {
+        e.cd = 1.8;
+        // P46-15: phase II spit leaves poison puddles. Lock the aim at wind-up start and mark the landing (puddle radius 1.6)
+        // through the wind-up and flight, so the marker is up before the puddle appears.
+        const L = lead(e, 10), pud = p >= 2 && isRunMode();
+        const w = runWind(e, 0.35), ft = Math.max(0.45, Math.hypot(L.x - e.x, L.z - e.z) / 10);
+        if (pud) markPuddleShot(null, e, L.x, L.z, w + ft);
+        wait(e, 0.35, e => { const n = p >= 2 ? 7 : 5; for (let k = 0; k < n; k++) { const s = aimShot(e, 10, dmg * 0.6, 0xff4a2a, 1.4, (k - (n - 1) / 2) * 0.2, 1, L); if (p >= 2) s.pud = 'poison'; } }, 0, 'shot');
+      } },
       { id: 'brood', w: 1.5, tag: 'summon', cost: 3, go: () => { e.cd = 2; for (let i = 0; i < 3 + run.tier; i++) spawnEnemy('mawling', e.x + rand(-2, 2), e.z + rand(-2, 2), { plain: true }); } },
       { id: 'gulp', w: 2, tag: 'close', ok: p >= 2 && d < 9, go: () => {
         e.cd = 2.8; sfx('phase');
         // Run mode: the marker covers the whole wind-up plus the 1.2 s gulp, so it is still up when the cone lands (P46-4).
-        if (isRunMode()) floorMarker(e.x, floorY(e.x, e.z), e.z, 4 + TUNE.runMode.hitSlop, runWind(e, 0.35) + 1.2, { own: e });
+        if (isRunMode()) { e.atkLock = { x: e.x, z: e.z, y: e.y, ang: e.ang }; floorMarker(e.x, floorY(e.x, e.z), e.z, 4 + TUNE.runMode.hitSlop, runWind(e, 0.35) + 1.2, { own: e }); }
         else fx('ring', e.x, e.y, e.z, 5, 0xff4a2a, 1.2, 0, 0.7);
         wait(e, 0.35, e => { e.gulp = 1.2; }, 0, 'area');
       } },
@@ -473,7 +481,7 @@ export function bossAI(e, dt, dx, dz, d) {
   think(e, dt);
   const b = brainOf(e);
   if (e.seq.length) {
-    for (const s of e.seq) { s.t -= dt; if (s.t <= 0 && !s.done) { s.done = true; if (!e.dead) s.fn(); } }
+    for (const s of e.seq) { s.t -= dt; if (s.t <= 0 && !s.done) { s.done = true; if (!e.dead) { const over = -s.t, before = new Set(e.seq); s.fn(); if (isRunMode() && over > 1e-9) for (const n of e.seq) if (!before.has(n)) { n.t -= over; if (n.t <= 0 && !n.done) { n.done = true; n.fn(); } } } } }
     e.seq = e.seq.filter(s => !s.done);
   }
   if (e.phase === 1 && e.hp < e.maxHp * 0.66) phaseUp(e, 2);
@@ -491,7 +499,12 @@ export function bossAI(e, dt, dx, dz, d) {
     e.roll = Math.sin(G.time * 18) * 0.25;
     return true;
   }
-  if (!e.hidden && mobState(e, dt, dx, dz)) return true;
+  if (!e.hidden && mobState(e, dt, dx, dz)) {
+    // P46-13: wind-up overflow carries into a gulp that starts on this frame.
+    if (isRunMode() && e.carryT > 0 && e.gulp > 0) { e.gulp -= e.carryT; if (e.gulp <= 0) { e.gulp = 0; cone(e, 4, 1.4, e.dmg * 1.5); } }
+    e.carryT = 0;
+    return true;
+  }
   trySidestep(e);
   e.cd -= dt * (1 + 0.25 * (e.phase - 1)) * Math.sqrt(run.atkM || 1) * (e.variant === 'frenzied' ? TUNE.bossVariants.frenziedRate : 1);
   AI[e.kind](e, dt, dx, dz, d);

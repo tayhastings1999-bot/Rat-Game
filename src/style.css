@@ -256,7 +256,7 @@ body.combat #contracts{opacity:.25}
 #pbar .meta em{font-style:normal;color:var(--p3)}
 #pbar .hpb,#pbar .cmb{grid-column:1 / 3;display:block;height:4px;background:var(--void);margin-top:2px}
 #pbar .hpb s,#pbar .cmb s{display:block;height:100%;background:var(--pc)}
-#pbar .cmb s{background:linear-gradient(90deg,var(--p3),var(--orange))}
+#pbar .cmb s{background:var(--bone)} /* combo bar: PAL.bone, off the reserved danger orange */
 #pbar .cmb.ready s{background:var(--bone);animation:capPulse .3s steps(2) infinite alternate}
 #pbar .pp.off{opacity:.8}
 #pbar .pp.off .sub{grid-column:1 / 3;font-size:10px;color:var(--dim);align-self:start}
