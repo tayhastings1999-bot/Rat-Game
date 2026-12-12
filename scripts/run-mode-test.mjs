@@ -149,7 +149,7 @@ ok('atlas normalize maps gnawIn / gnawLoop / gorgeOut / dodge clip names',
 if (!existsSync(new URL('../dist/index.html', import.meta.url))) { console.error('dist/ missing: run npm run build first'); process.exit(1); }
 const exe = process.env.CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const server = await preview({ preview: { port: 5192, strictPort: true }, logLevel: 'error' });
-const browser = await chromium.launch({ executablePath: exe, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: exe, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
@@ -577,6 +577,29 @@ await check('room hazards: Sluice lanes slow and push, Cistern water slows, rot 
   if (ov.kind !== 'overflow' || !(ov.tiles > 0)) throw new Error('overflow ' + JSON.stringify(ov));
   await S(async () => { __scurry.skipToRoom(0); await new Promise(r => setTimeout(r, 300)); });
   if ((await S(() => __scurry.hazState().kind)) !== null) throw new Error('hazards leaked into Drain Mouth');
+});
+
+await check('sound pass: v4 SFX samples load, sfx voices are capped, and a hit storm does not clip the master', async () => {
+  await S(() => { __scurry.audioInit(); });
+  await page.waitForFunction(() => { const s = __scurry.sfxStats(); return s && s.pools.roll >= 3 && s.pools.chew >= 3 && s.pools.gorge >= 1 && s.pools.frenzyIn >= 1 && s.pools.frenzyOut >= 1; }, null, { timeout: T(10000) });
+  const r = await S(async () => {
+    const s0 = __scurry.sfxStats();
+    await new Promise(r => setTimeout(r, 200));
+    if (s0.state !== 'running' || !(__scurry.sfxStats().time > s0.time)) return { skipped: s0.state + ' / clock stalled', s0 };
+    let peak = 0, maxV = 0;
+    const names = ['hit', 'kill', 'roll', 'chew', 'perfect', 'bigKill', 'comboTier', 'gorge', 'door', 'pickCard', 'roomClear', 'frenzyIn'];
+    for (let i = 0; i < 30; i++) {
+      for (const n of names) __scurry.sfx(n, 1);
+      await new Promise(r => setTimeout(r, 25));
+      const st = __scurry.sfxStats();
+      peak = Math.max(peak, st.peak); maxV = Math.max(maxV, st.voices);
+    }
+    for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 25)); peak = Math.max(peak, __scurry.sfxStats().peak); }
+    const s1 = __scurry.sfxStats();
+    return { peak, maxV, played: s1.played - s0.played, dropped: s1.dropped };
+  });
+  if (r.skipped) { console.log('     (audio context ' + r.skipped + ': clip check skipped, samples loaded)'); return; }
+  if (!(r.played > 20) || r.maxV > 40 || !(r.peak <= 1.0)) throw new Error('sfx ' + JSON.stringify(r));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });

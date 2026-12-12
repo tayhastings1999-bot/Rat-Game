@@ -11,6 +11,7 @@ import { waterTex } from '../render/textures.js';
 import { toW, toG, T } from '../world/grid.js';
 import { warn } from '../combat/hazards.js';
 import { arenaRoom } from '../world/arenaGen.js';
+import { sfx } from '../audio/audio.js';
 
 const H = () => TUNE.runMode.haz;
 let cur = null; // { kind, tiles: Map(key -> [cx, cz]), mesh, tex, boilT, boils }
@@ -131,7 +132,7 @@ export function tickHazards(dt, combat, onEv) {
   if (!at) return;
   cur.boils++;
   // R38 only: warn() draws the marker at exactly the damage radius and holds it until the burst.
-  warn(at[0], at[1], H().boilR, Math.max(H().boilWind, 0.8), H().boilDmg * (1 + TUNE.runMode.ramp.dmg * (run.slice ? run.slice.room : 0)), { all: true, col: 0x8ad040 });
+  warn(at[0], at[1], H().boilR, Math.max(H().boilWind, 0.8), H().boilDmg * (1 + TUNE.runMode.ramp.dmg * (run.slice ? run.slice.room : 0)), { all: true, col: 0x8ad040, fn: () => sfx('boil') });
   if (onEv) onEv('boil', { x: +at[0].toFixed(1), z: +at[1].toFixed(1) });
 }
 

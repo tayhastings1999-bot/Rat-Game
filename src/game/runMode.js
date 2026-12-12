@@ -344,6 +344,7 @@ function roomCleared() {
   if (s.phase !== 'combat') return;
   s.phase = 'clearing';
   s.roomClearedAt = simT();
+  sfx('roomClear');
   s.pickT = RM().pickDelay;
   s.stats.rooms++;
   addCheese(RM().cheese.room);
@@ -471,6 +472,7 @@ export function pickMutation(i) {
   const m = mutationById(s.choices[i]);
   if (!m) return false;
   takeMutation(m, false);
+  sfx('pickCard');
   logEv('pick', { id: m.id, rarity: m.rarity, strain: m.strain });
   hideOverlay();
   openDoors();
@@ -927,6 +929,7 @@ function applyChomp(c) {
   sfx('chew');
   if (c.bites >= T.maxBites) {
     c.eaten = true;
+    sfx('gorge');
     c.freshT = 0;
     c.fresh = 0;
     spark(c.x, c.y + 0.3, c.z, 1.1, c.blood || 0xa01010);
@@ -946,7 +949,7 @@ function triggerFrenzy() {
   logEv('frenzy-trigger', { duration: dur });
   banner('Frenzy', 'Faster, harder, for a few seconds');
   puff(P.x, P.y + 0.6, P.z, 0xff3a20, 12, 3);
-  sfx('kill');
+  sfx('frenzyIn');
 }
 
 function tickFrenzy(dt) {
@@ -956,6 +959,7 @@ function tickFrenzy(dt) {
     run.frenzy = RM().frenzy.max * Math.min(1, run.frenzyT / (run.frenzyDur || RM().frenzy.duration));
     if (was > 0 && run.frenzyT <= 0) {
       run.frenzy = 0;
+      sfx('frenzyOut');
       logEv('frenzy-drain', {});
     }
   }

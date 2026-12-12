@@ -118,7 +118,7 @@ export function hit(e, base, ang, kb, src, quiet, itemFx) {
   P.lastHitT = G.time;
   if (src !== 'swarm' && src !== 'dot') streakHit(1);
   if (src !== 'turbo') turboGain(d);
-  sfx('hit');
+  sfx('hit', crit || d >= F.hitStopDmg ? 1 : 0);
   if (crit || d >= F.hitStopDmg) applyHitStop(G, F.hitStopHit);
   run.dmgBy[src] = (run.dmgBy[src] || 0) + d;
   run.dmg += d;

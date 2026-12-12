@@ -6,7 +6,7 @@ import { settings, run } from '../core/state.js';
 import { initStems, stemsOn, updateStems, stemMode, stems, BAR, muteStems } from './stems.js';
 import { initRunMusic, runMusicLive, tickRunMusic, setRunMusic } from './runMusic.js';
 
-let AC = null, master = null, sfxBus = null, musicBus = null, verb = null, noiseBuf = null, drumBus = null, bassBus = null, ambGain = null;
+let AC = null, sfxComp = null, outTap = null, master = null, sfxBus = null, musicBus = null, verb = null, noiseBuf = null, drumBus = null, bassBus = null, ambGain = null;
 const sfxLast = {};
 
 export const audioReady = () => !!AC && AC.state === 'running';
@@ -45,8 +45,17 @@ export function audioInit() {
   const lim = AC.createDynamicsCompressor();
   lim.threshold.value = -6; lim.ratio.value = 8; lim.attack.value = 0.003; lim.release.value = 0.2;
   master.connect(lim);
-  lim.connect(AC.destination);
-  sfxBus = AC.createGain(); sfxBus.connect(master);
+  // Ceiling: a near-brickwall stage after the limiter so stacked SFX peaks never pass full scale.
+  const ceil = AC.createDynamicsCompressor();
+  ceil.threshold.value = -3; ceil.knee.value = 0; ceil.ratio.value = 20; ceil.attack.value = 0.001; ceil.release.value = 0.06;
+  lim.connect(ceil);
+  ceil.connect(AC.destination);
+  outTap = ceil;
+  // SFX glue: a fast compressor on the SFX bus so a pile of hits can't clip the master.
+  sfxComp = AC.createDynamicsCompressor();
+  sfxComp.threshold.value = -14; sfxComp.knee.value = 6; sfxComp.ratio.value = 6; sfxComp.attack.value = 0.002; sfxComp.release.value = 0.12;
+  sfxComp.connect(master);
+  sfxBus = AC.createGain(); sfxBus.connect(sfxComp);
   musicBus = AC.createGain(); musicBus.connect(master);
   applyVolumes();
   verb = makeVerb();
@@ -88,6 +97,7 @@ export function audioInit() {
   };
   drip();
   music.nextT = AC.currentTime + 0.1;
+  loadSamples();
   initStems(AC, musicBus); // soundtrack v3 stems (falls back to the procedural score below)
   setInterval(scheduleMusic, 25);
 }
@@ -111,9 +121,84 @@ export function applyVolumes() {
 }
 
 // ---------- SFX ----------
+// Pitch variation: every non-musical sfx() call detunes its synth voices by a random ±SFX_JITTER (PV).
+// Voice cap: at most MAX_VOICES live SFX voices; extra low-priority calls are dropped instead of stacking.
+const SFX_JITTER = 0.07, MAX_VOICES = 28;
+const PITCHED = new Set(['level', 'key', 'bell', 'combo', 'comboTier', 'heal', 'buy', 'roomClear']);
+const PRIORITY = new Set(['hurt', 'perfect', 'bigKill', 'comboTier', 'boss', 'phase', 'mutation', 'door', 'level', 'roomClear', 'frenzyIn']);
+let PV = 1, dropped = 0, played = 0;
+// Live voices by scheduled end time (no reliance on onended, so a voice can never leak the count).
+const ends = [];
+const voice = (t, dur) => { ends.push(t + dur); };
+function liveVoices() {
+  const now = AC.currentTime;
+  let w = 0;
+  for (let i = 0; i < ends.length; i++) if (ends[i] > now) ends[w++] = ends[i];
+  ends.length = w;
+  return w;
+}
+
+// Sampled one-shots from the sound v4 export (SFX only; music v4 stays behind ?music=v4).
+// Each name has a shuffled bag with no immediate repeat and a ±rate jitter; with no buffers yet
+// (or a failed fetch) sfx() falls back to the procedural voice below.
+const SAMPLE_BASE = ((typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/') + 'sfx/v4/';
+const SAMPLES = {
+  roll: { files: ['sfx4_dodge_01', 'sfx4_dodge_02', 'sfx4_dodge_03'], vol: 0.5, jit: 0.06 },
+  chew: { files: ['sfx4_gnaw_01', 'sfx4_gnaw_02', 'sfx4_gnaw_03'], vol: 0.55, jit: 0.08 },
+  gorge: { files: ['sfx4_gorge_swallow'], vol: 0.55, jit: 0.04 },
+  frenzyIn: { files: ['sfx4_frenzy_enter'], vol: 0.5, jit: 0 },
+  frenzyOut: { files: ['sfx4_frenzy_exit'], vol: 0.45, jit: 0 },
+};
+const POOL = {};
+function loadSamples() {
+  if (typeof fetch !== 'function') return;
+  for (const [n, S] of Object.entries(SAMPLES)) {
+    POOL[n] = { bufs: [], bag: [], last: -1 };
+    for (const f of S.files) {
+      fetch(SAMPLE_BASE + f + '.ogg').then(r => (r.ok ? r.arrayBuffer() : null))
+        .then(b => (b ? AC.decodeAudioData(b) : null)).then(buf => { if (buf) POOL[n].bufs.push(buf); }).catch(() => {});
+    }
+  }
+}
+function drawSample(n) {
+  const p = POOL[n];
+  if (!p || !p.bufs.length) return null;
+  if (!p.bag.length) {
+    p.bag = p.bufs.map((_, i) => i).sort(() => Math.random() - 0.5);
+    if (p.bag.length > 1 && p.bag[0] === p.last) p.bag.push(p.bag.shift());
+  }
+  const i = p.bag.shift();
+  p.last = i;
+  return p.bufs[i];
+}
+function playBuf(buf, vol, rate = 1, t = AC.currentTime) {
+  const s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = buf;
+  s.playbackRate.value = rate;
+  g.gain.value = vol;
+  s.connect(g); g.connect(sfxBus);
+  voice(t, buf.duration / rate);
+  s.start(t);
+}
+/** Debug/tests: SFX voice stats, loaded sample pools, and the master output peak (0..1, after the limiter). */
+let outAn = null;
+export function sfxStats() {
+  if (!AC) return null;
+  if (!outAn) { outAn = AC.createAnalyser(); outAn.fftSize = 2048; outTap.connect(outAn); }
+  const d = new Float32Array(outAn.fftSize);
+  outAn.getFloatTimeDomainData(d);
+  let pk = 0;
+  for (const v of d) pk = Math.max(pk, Math.abs(v));
+  const pools = {};
+  for (const k of Object.keys(POOL)) pools[k] = POOL[k].bufs.length;
+  return { voices: liveVoices(), dropped, played, peak: pk, pools, state: AC.state, time: AC.currentTime };
+}
+
 function tone(f0, f1, dur, type, vol, wet, t = AC.currentTime) {
   const o = AC.createOscillator(), g = AC.createGain();
   o.type = type;
+  f0 *= PV; f1 *= PV;
+  voice(t, dur);
   o.frequency.setValueAtTime(f0, t);
   o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(vol, t);
@@ -125,7 +210,8 @@ function tone(f0, f1, dur, type, vol, wet, t = AC.currentTime) {
 function nz(freq, q, dur, vol, type = 'bandpass', wet, t = AC.currentTime, out = sfxBus) {
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   s.buffer = noiseBuf;
-  f.type = type; f.frequency.value = freq; f.Q.value = q;
+  voice(t, dur);
+  f.type = type; f.frequency.value = freq * PV; f.Q.value = q;
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); g.connect(out);
@@ -141,16 +227,32 @@ export function ping(warm = 0) {
   tone(f * 1.5, f * 1.46, 0.3, 'sine', 0.05, true, t + 0.16);
 }
 
-const GAP = { squeak: 70, bark: 600, bell: 500, clank: 70, rattle: 400, heal: 300, hit: 40, pickup: 45, shoot: 70, slash: 80, kill: 45, chew: 110, boom: 90, zap: 90, splat: 120 };
+const GAP = { bigKill: 120, comboTier: 120, door: 200, mutation: 200, phase: 300, boss: 300, roll: 60, gorge: 200, frenzyIn: 500, frenzyOut: 500, roomClear: 500, pickCard: 80, boil: 150, perfect: 120, squeak: 70, bark: 600, bell: 500, clank: 70, rattle: 400, heal: 300, hit: 40, pickup: 45, shoot: 70, slash: 80, kill: 45, chew: 110, boom: 90, zap: 90, splat: 120 };
 // Combat feel hooks (heartbeat, killPop, hit, kill, bossDeath) live in fx/feelEvents.js
-// (onFeelEvent). Subscribe here later; this file stays procedural and adds no audio files.
+// (onFeelEvent). Most voices are procedural; a few one-shots come from the v4 SFX export (SAMPLES above).
 export function sfx(n, v = 0) {
   if (!audioReady()) return;
   const now = performance.now();
   if (now - (sfxLast[n] || 0) < (GAP[n] || 0)) return;
+  if (liveVoices() >= (PRIORITY.has(n) ? MAX_VOICES + 12 : MAX_VOICES)) { dropped++; return; } // priority cues get a little headroom
   sfxLast[n] = now;
+  played++;
+  const S = SAMPLES[n], buf = S && drawSample(n);
+  if (buf) { playBuf(buf, S.vol, 1 + rand(-S.jit, S.jit)); return; }
+  PV = PITCHED.has(n) ? 1 : 1 + rand(-SFX_JITTER, SFX_JITTER);
+  try { sfxVoice(n, v); } finally { PV = 1; }
+}
+
+function sfxVoice(n, v) {
   switch (n) {
-    case 'hit': nz(rand(800, 1300), 1.4, 0.07, 0.22); break;
+    // v = 1 on a heavy hit (hit-stop damage or a crit): an extra low thump under the slap.
+    case 'hit': nz(rand(800, 1300), 1.4, 0.07, 0.22); if (v) { tone(150, 55, 0.12, 'sine', 0.16); nz(400, 1, 0.09, 0.16, 'lowpass'); } break;
+    case 'gorge': nz(500, 1.2, 0.22, 0.22, 'lowpass'); tone(260, 90, 0.2, 'sine', 0.1); break;
+    case 'frenzyIn': tone(80, 320, 0.5, 'sawtooth', 0.12, true); nz(1200, 1, 0.4, 0.2, 'bandpass', true); break;
+    case 'frenzyOut': tone(300, 70, 0.5, 'sawtooth', 0.08, true); break;
+    case 'roomClear': [392, 523, 659, 784].forEach((f, i) => tone(f, f, 0.32, 'triangle', 0.06, true, AC.currentTime + i * 0.07)); break;
+    case 'pickCard': tone(880, 1320, 0.08, 'square', 0.05); tone(1320, 1760, 0.1, 'triangle', 0.04, false, AC.currentTime + 0.05); break;
+    case 'boil': nz(300, 2, 0.35, 0.18, 'lowpass'); tone(120, 260, 0.25, 'sine', 0.08); break;
     case 'squeak': tone(rand(2300, 3300), rand(1700, 2500), 0.06, 'square', 0.025); break;
     case 'kill': nz(rand(260, 420), 0.9, 0.18, 0.32); tone(170, 55, 0.16, 'square', 0.05); break;
     case 'slash': nz(2800, 0.6, 0.13, 0.14, 'highpass'); break;
@@ -173,7 +275,7 @@ export function sfx(n, v = 0) {
     case 'door': tone(60, 40, 0.8, 'square', 0.15, true); nz(200, 1, 0.7, 0.25, 'lowpass', true); break;
     case 'shriek': for (let i = 0; i < 5; i++) { tone(2200 + i * 300, 900 + i * 120, 0.35, 'sawtooth', 0.05, true, AC.currentTime + i * 0.05); } nz(3000, 3, 0.6, 0.2, 'bandpass', true); break;
     case 'sniff': nz(1600, 2, 0.09, 0.1); nz(2200, 2, 0.09, 0.08, 'bandpass', false, AC.currentTime + 0.12); break;
-    case 'perfect': tone(1760, 2640, 0.18, 'triangle', 0.08, true); nz(6000, 2, 0.2, 0.08, 'highpass', true); break;
+    case 'perfect': { tone(1760, 2640, 0.18, 'triangle', 0.08, true); nz(6000, 2, 0.2, 0.08, 'highpass', true); const b = drawSample('roll'); if (b) playBuf(b, 0.35, 1.45); break; }
     case 'bark': tone(320, 170, 0.12, 'sawtooth', 0.14); nz(500, 1, 0.12, 0.25); tone(300, 150, 0.12, 'sawtooth', 0.12, false, AC.currentTime + 0.18); nz(480, 1, 0.12, 0.22, 'bandpass', false, AC.currentTime + 0.18); break;
     case 'bell': [1568, 1568].forEach((f, i) => tone(f, f * 0.995, 0.5, 'triangle', 0.08, true, AC.currentTime + i * 0.28)); tone(2350, 2340, 0.4, 'sine', 0.03, true); break;
     case 'clank': tone(1400, 1100, 0.18, 'square', 0.05); tone(2100, 1700, 0.14, 'triangle', 0.05); nz(5000, 3, 0.1, 0.12); break;
