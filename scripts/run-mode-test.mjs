@@ -754,7 +754,7 @@ await check('P46-7/10/11: no campaign XP level-ups or night tram in run mode; El
   if (r.ringDuringWind || r.markerDuringWind) throw new Error('priest heal drew a ring or marker ' + JSON.stringify(r));
   if (!(r.glow > 0)) throw new Error('healed mob did not glow');
   const [R, G, B] = r.rgb;
-  if (!(B > R && G > R)) throw new Error('heal glow is not the cool non-danger family ' + JSON.stringify(r.rgb));
+  if (!(B > R && R > G)) throw new Error('heal glow is not the PAL.purple family ' + JSON.stringify(r.rgb));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });
