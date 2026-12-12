@@ -784,6 +784,7 @@ export function updateEnemies(dt0, cap) {
     e.kz *= k;
     e.bonk = (e.bonk || 0) - dt;
     if (e.ai || e.boss) continue;
+    if (run.mode === 'run' && e.stun > 0) { e.stun -= dt; continue; } // a staggered / frozen plain biter's wind-up and cooldown stand still with its marker
     const reach = e.r + 0.5, yok = P.y < e.y + e.h && P.y + 0.9 > e.y - 0.3;
     e.atkCd -= dt * (run.atkM || 1);
     if (e.wind > 0) {

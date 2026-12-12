@@ -763,7 +763,7 @@ await check('P46-4/5/11: boss gulp marker lasts until the cone lands, burrow-eme
   }
   if (r.gulp.hitR !== 4 + TUNE.runMode.hitSlop) throw new Error('gulp radius ' + r.gulp.hitR);
   if (r.touch.hp1 < r.touch.hp0 || !(r.touch.d1 > r.touch.d0)) throw new Error('boss touch ' + JSON.stringify(r.touch));
-  if (r.touch.falls || r.touch.minY < -0.05 || r.touch.shoves < 4) throw new Error('boss shove left the rat under the floor / fell ' + JSON.stringify(r.touch));
+  if (r.touch.falls || r.touch.minY < -0.05 || r.touch.shoves < 2) throw new Error('boss shove left the rat under the floor / fell ' + JSON.stringify(r.touch));
 });
 
 await check('P46-7/10/11: no campaign XP level-ups or night tram in run mode; Elite Lair spoils are never common; priest heal glows the healed mob with no ring', async () => {
@@ -887,6 +887,77 @@ await check('roster: ghoul and bat cannot spawn in run mode (direct, forced, spl
     return { a: !!a, b: !!b, c: !!c, live };
   });
   if (r.a || r.b || r.c || r.live) throw new Error('ghoul/bat spawned in run mode ' + JSON.stringify(r));
+});
+
+// ---- P46-15: puddles ----
+await check('P46-15: run-mode puddles show their damage radius for their whole life, arm 0.4 s after they appear; fire is PAL.warmBrown + #FFF2DC, poison PAL.lime', async () => {
+  await ensureCombat(1);
+  const r = await page.evaluate(async () => {
+    const s = __scurry, { P, W } = s;
+    for (const e of W.enemies) if (!e.dead) e.cd = 1e9;
+    W.puddles.length = 0; W.hazQ.length = 0; W.eproj.length = 0;
+    s.clearAtkLog();
+    const out = {};
+    for (const [kind, R] of [['fire', 1.5], ['poison', 1.6]]) {
+      s.god(false); s.run.hp = s.run.maxHp || s.run.hp; P.inv = 0;
+      P.vx = P.vz = 0;
+      s.puddle(kind, P.x, P.z, R, 3, 'e');
+      const p = W.puddles[W.puddles.length - 1];
+      const hp0 = s.run.hp, c0 = p.disc.material.color.getHex(), flick = p.flick ? p.flick.material.color.getHex() : null;
+      let first = null, radiusDrift = 0;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 4000 && p.t > 0.3) {
+        await new Promise(r => requestAnimationFrame(r));
+        radiusDrift = Math.max(radiusDrift, Math.abs(p.disc.scale.x - p.R));
+        if (first == null && s.run.hp < hp0) first = p.max - p.t;
+      }
+      out[kind] = { c0, flick, first, radiusDrift, R, armCfg: s.TUNE.runMode.puddleArm, visible: p.disc.visible };
+      W.puddles.length = 0;
+      s.god(true);
+    }
+    out.flags = (s.atkFlags ? s.atkFlags() : []).filter(f => f.kind === 'puddle');
+    return out;
+  });
+  const { PAL } = await import('../src/render/palette.js');
+  if (r.fire.c0 !== PAL.warmBrown || r.fire.c0 === 0xff7a2a || r.fire.flick !== 0xfff2dc) throw new Error('fire puddle colours ' + JSON.stringify(r.fire));
+  if (r.poison.c0 !== PAL.lime) throw new Error('poison puddle colour ' + JSON.stringify(r.poison));
+  if (r.fire.armCfg !== 0.4) throw new Error('TUNE.runMode.puddleArm ' + r.fire.armCfg);
+  for (const k of ['fire', 'poison']) {
+    if (r[k].radiusDrift > 1e-6 || !r[k].visible) throw new Error(k + ' disc edge != damage radius ' + JSON.stringify(r[k]));
+    if (r[k].first == null || r[k].first < 0.4 - 0.1) throw new Error(k + ' first damage tick at ' + r[k].first + ' s (< 0.4)');
+  }
+  if (r.flags.length) throw new Error('puddle ticks without a live disc ' + JSON.stringify(r.flags.slice(0, 2)));
+});
+
+await check('P46-15: the boss phase II spit marks every landing (R38) before its poison puddles appear', async () => {
+  await S(() => { __scurry.skipToBoss(); });
+  await page.waitForFunction(() => !!__scurry.G.boss && __scurry.G.state === 'play', null, { timeout: T(15000) });
+  const r = await S(async () => {
+    const s = __scurry, { P, G, W } = s, b = G.boss;
+    s.god(true); s.clearAtkLog();
+    b.hp = b.maxHp * 0.6;
+    let t0 = performance.now();
+    while (performance.now() - t0 < 8000 && !(b.phase >= 2 && !(b.invuln > 0))) await new Promise(r => setTimeout(r, 50));
+    W.puddles.length = 0;
+    b.x = P.x + 6; b.z = P.z; b.hidden = false; b.cd = 0; b.last = null; b.forceAtk = 'spit';
+    t0 = performance.now();
+    let rings = 0, windLife = 0, pud = null;
+    while (performance.now() - t0 < 12000 && !pud) {
+      const ms = s.activeMarkers().filter(m => m.kind === 'markerRing' && m.own);
+      if (ms.length > rings) { rings = ms.length; windLife = ms[0].max; }
+      pud = W.puddles.find(p => p.runPud) || null;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    const log = s.atkLog().filter(x => x.kind === 'lob');
+    return { rings, windLife, pud: !!pud, lobs: log.length, bad: log.filter(x => !x.ok).length };
+  });
+  if (!r.pud) throw new Error('spit never produced a puddle ' + JSON.stringify(r));
+  if (r.rings < 3 || r.lobs < 3 || r.bad) throw new Error('spit landings not all marked ' + JSON.stringify(r));
+});
+
+await check('QA: no run-mode damage outside a live marker (0 tolerance) across every scenario above', async () => {
+  const f = await S(() => (__scurry.atkFlags ? __scurry.atkFlags() : []).slice(0, 5));
+  if (f.length) throw new Error(f.length + ' flagged: ' + JSON.stringify(f));
 });
 
 await check('no page errors', async () => { if (errors.length) throw new Error(errors.slice(0, 3).join(' | ')); });

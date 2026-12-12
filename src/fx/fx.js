@@ -58,9 +58,9 @@ function bindMarker(f, t, o) {
 export function attackerState(own) {
   if (!own) return 0;
   if (own.dead && (own.st === 'wind' || own.st === 'leap' || own.st === 'charge' || own.wind > 0)) return 2;
-  const busy = (own.st && own.st !== 'move') || own.gulp > 0; // winding up, leaping, charging, swooping or gulping
+  const busy = (own.st && own.st !== 'move') || own.gulp > 0 || own.wind > 0; // winding up, leaping, charging, swooping or gulping
   if (!busy) return 0;
-  if (own.stun > 0 && (own.ai || own.boss)) return 1; // staggered or frozen: its attack timers stand still, so do its markers
+  if (own.stun > 0 && (own.ai || own.boss || own.wind > 0)) return 1; // staggered or frozen: its attack timers stand still, so do its markers
   if (own.boss && (own.invuln > 0 || own.brain?.stagger > 0)) return 1;
   return 0;
 }

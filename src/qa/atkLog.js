@@ -44,3 +44,23 @@ export function logPuddleTick(p, dmg) {
   const ok = !!p.disc && p.disc.visible && Math.abs(p.disc.scale.x - p.R) < 1e-6;
   return push({ kind: 'puddle', pud: p.kind, x: p.x, z: p.z, hitR: p.R, dmg, playerDist: pd, alive: ok, radiusOk: ok, ok, t: G.time });
 }
+
+/**
+ * P46-14 "no damage outside a live marker", at 0 tolerance: every non-raw damage hit on the rat in run mode must land while the rat
+ * stands inside a live R38 ring marker (or path lane). Exempt: visible projectiles in flight (G.hurtExempt) and raw ticks
+ * (puddles are logged by logPuddleTick, falls / poison / gas are not attacks).
+ */
+export function logHit(d, from) {
+  if (run.mode !== 'run' || G.hurtExempt) return;
+  const eps = 1e-6;
+  const inRing = activeMarkers().some(m => {
+    if (m.life <= 0) return false;
+    if (m.kind === 'markerRing') return Math.hypot(P.x - m.x, P.z - m.z) <= m.R + eps;
+    if (m.kind === 'markerPathRing') {
+      const rx = P.x - m.x, rz = P.z - m.z, u = rx * m.dx + rz * m.dz, v = Math.abs(-rx * m.dz + rz * m.dx);
+      return u >= -eps && u <= m.length + eps && v <= m.width / 2 + eps;
+    }
+    return false;
+  });
+  return push({ kind: 'hit', who: from && from.type ? from.type : null, boss: !!(from && from.boss), dmg: d, px: P.x, pz: P.z, alive: inRing, radiusOk: inRing, ok: inRing, t: G.time });
+}

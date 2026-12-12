@@ -1,5 +1,6 @@
 // Damage in both directions, deaths, drops, and zone difficulty scaling.
 import { colony, colonyShield, colonyKill } from '../game/colony.js';
+import { logHit } from '../qa/atkLog.js';
 import * as THREE from 'three';
 import { rand } from '../core/util.js';
 import { G, P, W, run, st, meta, settings } from '../core/state.js';
@@ -159,6 +160,7 @@ export function aoe(x, y, z, R, dm, kb, src, slow, itemFx) {
 // ---------- enemy → player ----------
 export function hurtP(d, from, raw) {
   if (G.state !== 'play') return;
+  if (!raw) logHit(d, from); // QA: run-mode damage must land inside a live marker (0 tolerance)
   if (!raw && tryParry(from)) return;
   if (!raw && P.inv > 0) { tryPerfectDodge(); return; }
   if (!raw && G.boss && G.boss.revealed) run.bossHit = true;

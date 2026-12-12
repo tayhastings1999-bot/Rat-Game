@@ -342,7 +342,8 @@ export function updateProjectiles(dt) {
     if (dx * dx + dy * dy + dz * dz < hr) {
       // Mirror Shell: the shot bounces back the way it came, at its owner.
       if (puOn('mirror')) { shoot(p.x, p.y, p.z, -p.vx, 0, -p.vz, Math.max(14, Math.hypot(p.vx, p.vz)), p.dmg * TUNE.powerups.mirrorDmg, 1, 'mirror', { col: 0xe8e8ff }); p.life = 0; spark(p.x, p.y, p.z, 1.2, 0xe8e8ff); run.mirrored = (run.mirrored || 0) + 1; continue; }
-      hurtP(p.dmg); if (p.slow) P.slowT = 1.5; p.life = 0; spark(p.x, p.y, p.z, 1, p.col); continue;
+      G.hurtExempt = true; hurtP(p.dmg); G.hurtExempt = false; // a visible projectile in flight is its own telegraph
+      if (p.slow) P.slowT = 1.5; p.life = 0; spark(p.x, p.y, p.z, 1, p.col); continue;
     }
     if (solidAt(p.x, p.y, p.z)) { p.life = 0; spark(p.x, p.y, p.z, 0.8, p.col); if (p.onLand) p.onLand(p.x - p.vx * 0.05, p.z - p.vz * 0.05); }
   }
