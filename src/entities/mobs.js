@@ -268,8 +268,9 @@ export function lobFlight(e, tx, tz, spd) {
 function markedAt(x, z, R) {
   return activeMarkers().some(m => m.kind === 'markerRing' && m.life > 0 && Math.abs(m.R - R) < 1e-6 && Math.hypot(m.x - x, m.z - z) < 0.05);
 }
-export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
-  const y0 = e.y + e.h * 0.7, ft = lobFlight(e, tx, tz, spd), g = GRAV * 0.55;
+export function lobAt(e, tx, ty, tz, spd, dmg, col, pud, size = 1.4, ftLock = 0) {
+  // ftLock: run mode, the flight time the landing marker was sized for (the attacker may have been knocked about during the wind-up).
+  const y0 = e.y + e.h * 0.7, ft = ftLock || lobFlight(e, tx, tz, spd), g = GRAV * 0.55;
   const p = glob(e.x, y0, e.z, (tx - e.x) / ft, (ty + 0.3 - y0) / ft + 0.5 * g * ft, (tz - e.z) / ft, dmg, col);
   p.g = g;
   p.pud = pud;
@@ -296,7 +297,8 @@ export function lobVolley(e, wind, targets, spd, dmg, col, pud, size = 1.4) {
     wind = runWind(e, wind);
     for (const t of targets) floorMarker(t.x, floorY(t.x, t.z), t.z, lobHitR(size), wind + lobFlight(e, t.x, t.z, spd), { own: e });
   }
-  wait(e, wind, e => { for (const t of targets) lobAt(e, t.x, P.y, t.z, spd, dmg, col, pud, size); }, 0, 'shot');
+  const fts = targets.map(t => lobFlight(e, t.x, t.z, spd));
+  wait(e, wind, e => { targets.forEach((t, i) => lobAt(e, t.x, P.y, t.z, spd, dmg, col, pud, size, run.mode === 'run' ? fts[i] : 0)); }, 0, 'shot');
 }
 
 /** Wind up, mark the locked landing with an R38 marker through impact, then lob. */
@@ -306,7 +308,7 @@ export function startLob(e, wind, tx, ty, tz, spd, dmg, col, pud, size = 1.4) {
     wind = runWind(e, wind);
     floorMarker(tx, floorY(tx, tz), tz, lobHitR(size), wind + ft, { own: e });
   }
-  wait(e, wind, e => lobAt(e, tx, ty, tz, spd, dmg, col, pud, size), 0, 'shot');
+  wait(e, wind, e => lobAt(e, tx, ty, tz, spd, dmg, col, pud, size, run.mode === 'run' ? ft : 0), 0, 'shot');
 }
 export function pounceAt(e, wind, dur, hgt, dmg, R, after, target, roof) {
   let tx = target ? target.x : P.x + P.vx * wind * 0.5, tz = target ? target.z : P.z + P.vz * wind * 0.5;
@@ -547,13 +549,7 @@ export const MOBAI = {
         e.cd = 2.4;
         const n = low ? 3 : 1, shots = [];
         for (let i = 0; i < n; i++) shots.push([P.x + P.vx * 0.5 + rand(-1.5, 1.5) * i, P.y, P.z + P.vz * 0.5 + rand(-1.5, 1.5) * i]);
-        let wind = 0.4;
-        if (run.mode === 'run') {
-          wind = runWind(e, wind);
-          const ft = Math.max(...shots.map(s => lobFlight(e, s[0], s[2], 10)));
-          for (const s of shots) floorMarker(s[0], floorY(s[0], s[2]), s[2], lobHitR(1.6), wind + ft, { own: e });
-        }
-        wait(e, wind, e => { for (const s of shots) lobAt(e, s[0], s[1], s[2], 10, e.dmg * 0.8, 0xa08060, null, 1.6); }, 0, 'shot');
+        lobVolley(e, 0.4, shots.map(s => ({ x: s[0], z: s[2] })), 10, e.dmg * 0.8, 0xa08060, null, 1.6);
       }
       else e.cd = 0.3;
     }

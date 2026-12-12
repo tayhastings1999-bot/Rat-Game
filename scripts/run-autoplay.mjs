@@ -54,13 +54,13 @@ for (let i = 0; i < N; i++) {
     s.qa.stop();
     const sl = s.run.slice;
     if (sl.room !== lastRoom || s.G.state === 'done' || s.G.state === 'dead') roomT.push(+(s.run.time - roomStart).toFixed(1));
-    return { live: s.W.enemies.filter(e => !e.dead).map(e => [e.type, Math.round(e.hp), Math.round(e.x), Math.round(e.z), +e.y.toFixed(1), e.st, e.pT > 0, e.runElite, e.stun > 0]).slice(0, 4), P: [Math.round(s.P.x), Math.round(s.P.z), +s.P.y.toFixed(1)], endState: s.G.state + '/' + sl.phase + '/' + guard, cls, won: s.G.state === 'done', dead: s.G.state === 'dead', room: sl.room, time: +s.run.time.toFixed(1), roomT, picks: sl.picks.slice(), doors, kills: sl.stats.kills, bestCombo: sl.stats.bestCombo, cheese: Math.round(sl.stats.cheese), bossHpLeft: s.G.boss ? +(s.G.boss.hp / s.G.boss.maxHp).toFixed(2) : null, hpEnd: Math.round(s.run.hp) };
+    return { live: s.W.enemies.filter(e => !e.dead).map(e => [e.type, Math.round(e.hp), Math.round(e.x), Math.round(e.z), +e.y.toFixed(1), e.st, e.pT > 0, e.runElite, e.stun > 0]).slice(0, 4), P: [Math.round(s.P.x), Math.round(s.P.z), +s.P.y.toFixed(1)], endState: s.G.state + '/' + sl.phase + '/' + guard, cls, won: s.G.state === 'done', dead: s.G.state === 'dead', room: sl.room, time: +s.run.time.toFixed(1), roomT, picks: sl.picks.slice(), doors, kills: sl.stats.kills, bestCombo: sl.stats.bestCombo, cheese: Math.round(sl.stats.cheese), bossHpLeft: s.G.boss ? +(s.G.boss.hp / s.G.boss.maxHp).toFixed(2) : null, hpEnd: Math.round(s.run.hp), atk: s.atkTotal(), nFlags: s.atkFlags().length, flags: s.atkFlags().slice(0, 4).map(f => ({ kind: f.kind, who: f.who, boss: f.boss, ok: f.ok, alive: f.alive, radiusOk: f.radiusOk, originErr: f.originErr, hitR: f.hitR, markerR: f.markerR, wind: f.wind, min: f.min })) };
   }, { cls, PROFILE, CAP });
   runs.push(res);
   console.log(JSON.stringify(res));
 }
 const won = runs.filter(r => r.won).length;
-const sum = { profile: PROFILE, n: runs.length, clear: +(won / runs.length).toFixed(2), avgRoom: +(runs.reduce((a, r) => a + r.room, 0) / runs.length).toFixed(2), avgTime: Math.round(runs.reduce((a, r) => a + r.time, 0) / runs.length), errors: errors.slice(0, 3) };
+const sum = { profile: PROFILE, n: runs.length, clear: +(won / runs.length).toFixed(2), avgRoom: +(runs.reduce((a, r) => a + r.room, 0) / runs.length).toFixed(2), avgTime: Math.round(runs.reduce((a, r) => a + r.time, 0) / runs.length), atk: runs.reduce((x, r) => x + r.atk, 0), flags: runs.reduce((x, r) => x + r.nFlags, 0), errors: errors.slice(0, 3) };
 console.log('SUMMARY ' + JSON.stringify(sum));
 if (OUT) writeFileSync(OUT, JSON.stringify({ sum, runs }, null, 1));
 await browser.close(); server.httpServer.close(); process.exit(0);
